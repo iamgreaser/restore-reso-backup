@@ -25,7 +25,7 @@ for HASH in $(jq -r '.assetManifest | map(.hash) | join("\n")' "${IN_RECORD}"); 
 done
 
 # Copy record
-cp "${IN_RECORD}" "${OUT_DIR}/R-Main.json"
+cp "${IN_RECORD}" "${OUT_DIR}/R-Main.record"
 
 # Zip it up
 (cd "${OUT_DIR}" && zip "$(realpath -s "${OUT_FNAME}")" -r .)

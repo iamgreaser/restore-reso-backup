@@ -2,7 +2,7 @@ The basic form of this:
 
 ResonitePackage:
 
-- R-Main.json
+- R-Main.record
 - Assets/(sha256 hash)
 - Metadata/(asset hash).(type)
 - Variants/(asset hash)/(args)
