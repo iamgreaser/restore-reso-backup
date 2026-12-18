@@ -1,6 +1,6 @@
 The basic form of this:
 
-ResonitePackage:
+resonitepackage:
 
 - R-Main.record
 - Assets/(sha256 hash)
@@ -18,7 +18,7 @@ Potential problems to investigate:
 
 - Asset IDs in backups are not SHA-256 hashes of their contents! They could be a random number.
 - (seems to be OK) Metadata is not available in a backup. If I have to generate these, I'll need to start building part of the final result sooner rather than later.
-- Root records do not have a `.*son` suffix in their URL in a ResonitePackage, but they do in a backup record.
+- Root records do not have a `.*son` suffix in their URL in a resonitepackage, but they do in a backup record.
 
 Worse problems:
 
@@ -41,7 +41,7 @@ Discoveries:
 
 Next things to try:
 
-- Decompress Brotli and de-braindamage BSON from a working ResonitePackage, and try loading JSON directly.
+- Decompress Brotli and de-braindamage BSON from a working resonitepackage, and try loading JSON directly.
 - If that works, try remapping resdb entries to packdb entries. `sed` against raw JSON, anyone?
 
 ... actually, none of those are needed *juuuust* yet... but I will need to do them eventually.
