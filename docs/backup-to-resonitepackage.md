@@ -31,3 +31,14 @@ jq query for which assets I need to copy:
 
 Initial testing: No, this does not work. I'll need something that can read and write BSON, can decompress LZ4 and LZMA and Brotli, and can compress Brotli.
 
+----
+
+Discoveries:
+
+- `Metadata/` directory not needed.
+- Normally zipped without directory entries like a noncompliant steaming pile of software.
+
+Next things to try:
+
+- Decompress Brotli and de-braindamage BSON from a working ResonitePackage, and try loading JSON directly.
+- If that works, try remapping resdb entries to packdb entries. `sed` against raw JSON, anyone?
