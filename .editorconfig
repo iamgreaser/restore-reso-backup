@@ -1,0 +1,16 @@
+root = true
+
+[*]
+trim_trailing_whitespace = true
+
+[*.{txt,md}]
+indent_style = space
+indent_size = 2
+
+[*.sh]
+indent_style = space
+indent_size = 2
+
+[*.tcl]
+indent_style = space
+indent_size = 2
