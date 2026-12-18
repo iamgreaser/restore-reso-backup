@@ -19,3 +19,15 @@ Potential problems to investigate:
 - Asset IDs in backups are not SHA-256 hashes of their contents! They could be a random number.
 - Metadata is not available in a backup. If I have to generate these, I'll need to start building part of the final result sooner rather than later.
 
+Worse problems:
+
+- Backups use `resdb://`, ResonitePackages use `packdb://`.
+
+I'll try this, but it will result in problems and I'll need to make a native tool sooner rather than later, and I'll need to deal with Brotli + LZMA + LZ4 + the dogshit that is BSON.
+
+jq query for which assets I need to copy:
+
+    .assetManifest | map (.hash)
+
+Initial testing: No, this does not work. I'll need something that can read and write BSON, can decompress LZ4 and LZMA and Brotli, and can compress Brotli.
+
