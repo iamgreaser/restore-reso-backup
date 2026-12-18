@@ -28,4 +28,7 @@ done
 cp "${IN_RECORD}" "${OUT_DIR}/R-Main.record"
 
 # Zip it up
-(cd "${OUT_DIR}" && zip "$(realpath -s "${OUT_FNAME}")" -r .)
+(cd "${OUT_DIR}" && (
+  rm "${OUT_FNAME}" || true
+  zip -D "$(realpath -s "${OUT_FNAME}")" -r Assets/ R-Main.record
+))
