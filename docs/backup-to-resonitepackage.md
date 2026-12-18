@@ -17,7 +17,8 @@ Backup:
 Potential problems to investigate:
 
 - Asset IDs in backups are not SHA-256 hashes of their contents! They could be a random number.
-- Metadata is not available in a backup. If I have to generate these, I'll need to start building part of the final result sooner rather than later.
+- (seems to be OK) Metadata is not available in a backup. If I have to generate these, I'll need to start building part of the final result sooner rather than later.
+- Root records do not have a `.*son` suffix in their URL in a ResonitePackage, but they do in a backup record.
 
 Worse problems:
 
@@ -42,3 +43,17 @@ Next things to try:
 
 - Decompress Brotli and de-braindamage BSON from a working ResonitePackage, and try loading JSON directly.
 - If that works, try remapping resdb entries to packdb entries. `sed` against raw JSON, anyone?
+
+... actually, none of those are needed *juuuust* yet... but I will need to do them eventually.
+
+----
+
+SUCCESS! (for now)
+
+If the following conditions hold:
+
+- .id is `"R-Main"`
+- .assetUri starts with `"packdb:///"` and does NOT end with a `".*son"` identifier
+- The root asset is Brotli-compressed BSON in a FrDT container (`"*.brson"`)
+
+Then it can repack. BUT it uses resdb not packdb so it's not a sustainable solution yet.

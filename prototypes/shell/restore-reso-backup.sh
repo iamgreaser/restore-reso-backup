@@ -15,6 +15,10 @@ if [ -d "${OUT_DIR}" ]; then
   rm -r "${OUT_DIR}"
 fi
 
+# TESTING SPACE
+#jq '.' "${IN_RECORD}"; false
+#jq '. | .assetUri = (.assetUri | sub("^resdb"; "packdb") | sub ("\\..*son$"; "")) | .id = "R-Main"' "${IN_RECORD}"; false
+
 # Build temp dir
 mkdir -p "${OUT_DIR}"
 
@@ -24,8 +28,8 @@ for HASH in $(jq -r '.assetManifest | map(.hash) | join("\n")' "${IN_RECORD}"); 
   cp "${IN_ASSETS_DIR}/${HASH}" "${OUT_DIR}/Assets/${HASH}"
 done
 
-# Copy record
-cp "${IN_RECORD}" "${OUT_DIR}/R-Main.record"
+# Copy record, filtered
+jq -c '. | .assetUri = (.assetUri | sub("^resdb"; "packdb") | sub ("\\..*son$"; "")) | .id = "R-Main"' "${IN_RECORD}" >"${OUT_DIR}/R-Main.record"
 
 # Zip it up
 (cd "${OUT_DIR}" && (
