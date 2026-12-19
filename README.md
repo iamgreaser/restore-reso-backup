@@ -20,8 +20,8 @@ Titled `rrb` ("Restore Resonite Backup")
 
 Subtools:
 
-- [ ] `rrb` - Same as `rrb --help`.
-- [ ] `rrb --help` - Show help.
+- [x] `rrb` - Same as `rrb --help`.
+- [x] `rrb --help` - Show help.
 - [ ] `rrb path/to/backup/directory` - Same as using the `list` subtool.
 - [ ] `rrb path/to/backup/directory list` - Lists all items that can be recovered, based on where they are in the inventory directory tree.
 - [ ] `rrb path/to/backup/directory pack R-item-id path/to/output-package.resonitepackage` - Packs an item into a resonitepackage.
