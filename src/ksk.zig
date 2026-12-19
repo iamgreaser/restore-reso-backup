@@ -9,8 +9,11 @@ pub var current_locale: locale_t = .en_GB;
 pub const KSKTAG = union(enum) {
     cli_usage: void,
     cli_usage_show_this_help: void,
+    cli_usage_list: void,
     cli_usage_hint: struct { buf: *[1024]u8, arg0: []const u8 },
     cli_err_invalid_args: void,
+    err_could_not_find_assets_dir: void,
+    err_could_not_find_user_dir: void,
 };
 
 pub fn init_locale(arena: std.mem.Allocator, init: std.process.Init) !void {
@@ -45,6 +48,10 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
             .ja => "この助けの見せる。",
             else => "Show this help information.",
         },
+        .cli_usage_list => switch (locale) {
+            .ja => "アカウントバックアップを読み込んでインベントリに全部を見せる。",
+            else => "Reads the account backup and lists everything in your inventory.",
+        },
         .cli_usage_hint => |d| switch (locale) {
             .ja => std.mem.printSentinel(d.buf, "助けのために: {s} --help", .{d.arg0}, 0) catch unreachable,
             else => std.mem.printSentinel(d.buf, "For help, run: {s} --help", .{d.arg0}, 0) catch unreachable,
@@ -52,6 +59,14 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
         .cli_err_invalid_args => switch (locale) {
             .ja => "そのコマンドラインの入力わからん",
             else => "Invalid command line arguments",
+        },
+        .err_could_not_find_assets_dir => switch (locale) {
+            .ja => "「Assets」ディレクトリを見つけれなかった",
+            else => "Could not find \"Assets\" subdirectory",
+        },
+        .err_could_not_find_user_dir => switch (locale) {
+            .ja => "ユーザーの「U-*」ディレクトリを見つけれなかった",
+            else => "Could not find a \"U-*\" subdirectory for the user",
         },
     };
 }
