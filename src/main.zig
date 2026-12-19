@@ -217,15 +217,21 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []c
     defer json_arena_base.deinit();
     const json_arena = json_arena_base.allocator();
 
-    // Set up a list of all the records we care about
-    var record_list: std.ArrayList(record_t) = .empty;
+    // Fetch the record
+    const file_data = try user.readFileAlloc(io, try json_arena.print("{s}.json", .{record_id}), json_arena, .unlimited);
+    //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
+    // Process the raw JSON record because we need to modify a few fields but keep the rest intact
+    const raw_record = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
+    const record = try std.json.parseFromValueLeaky(record_t, json_arena, raw_record, .{
+        .ignore_unknown_fields = true,
+    });
 
-    // TODO!
-    _ = &record_list;
-    _ = json_arena;
-    _ = record_id;
+    log.debug("record {s} = \"{s}\"", .{ record_id, record.assetUri.? });
+    for (record.assetManifest orelse &.{}) |asset_info| {
+        log.debug("- {s} = {d} bytes", .{ asset_info.hash, asset_info.bytes });
+    }
+
     _ = out_fname;
-
     log.debug("TODO!", .{});
 }
 
@@ -237,6 +243,12 @@ pub const record_t = struct {
     path: ?[]const u8 = null,
     creationTime: ?[]const u8 = null,
     lastModificationTime: ?[]const u8 = null,
+    assetManifest: ?[]asset_info_t = null,
+
+    pub const asset_info_t = struct {
+        hash: []const u8,
+        bytes: u64,
+    };
 
     pub fn sort_less_fn(_ctx: void, lhs: record_t, rhs: record_t) bool {
         _ = _ctx;

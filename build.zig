@@ -25,6 +25,9 @@ pub fn build(b: *std.Build) void {
     const mod = b.addModule("restore_reso_backup", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
+        .imports = &.{
+            .{ .name = "C", .module = c_libs.mod },
+        },
     });
     const exe = b.addExecutable(.{
         .name = "rrb",
