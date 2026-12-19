@@ -22,7 +22,6 @@ Subtools:
 
 - [x] `rrb` - Same as `rrb --help`.
 - [x] `rrb --help` - Show help.
-- [ ] `rrb path/to/backup/directory` - Same as using the `list` subtool.
 - [ ] `rrb path/to/backup/directory list` - Lists all items that can be recovered, based on where they are in the inventory directory tree.
 - [ ] `rrb path/to/backup/directory pack R-item-id path/to/output-package.resonitepackage` - Packs an item into a resonitepackage.
 
@@ -30,7 +29,7 @@ Subtools:
 
 Same title, but if you're building for Windows, there's a good chance you only know how to use a GUI.
 
-- `rrb` - Spawn GUI.
+- `rrb` - Spawn GUI (this differs from the CLI).
 - `rrb path/to/backup/directory` - Spawn GUI and open the provided backup directory.
 - The rest: As per the CLI.
 

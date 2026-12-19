@@ -44,8 +44,7 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     try writer.print("  {s}\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_show_this_help)});
     try writer.print("  {s} path/to/backup/dir/ list\n", .{arg0});
-    try writer.print("  {s} path/to/backup/dir/\n", .{arg0});
     try writer.print("    Reads the account backup and lists everything in your inventory.\n", .{});
-    try writer.print("  {s} path/to/backup/dir/ pack R-item-d output.resonitepackage\n", .{arg0});
+    try writer.print("  {s} path/to/backup/dir/ pack R-item-id output.resonitepackage\n", .{arg0});
     try writer.print("    Reads an item from your inventory, and saves it as a .resonitepackage.\n", .{});
 }
