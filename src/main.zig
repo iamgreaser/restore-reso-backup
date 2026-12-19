@@ -33,7 +33,11 @@ pub fn main(init: std.process.Init) !u8 {
         return 2;
     } else if (args.len == 3 and std.mem.eql(u8, args[2], "list")) {
         // `rrb path/to/backup/dir/ list`
-        try list_files(gpa, io, stdout_writer, args[1]);
+        try list_records(gpa, io, stdout_writer, args[1]);
+        return 0;
+    } else if (args.len == 5 and std.mem.eql(u8, args[2], "pack")) {
+        // `rrb path/to/backup/dir/ pack R-item-id output.resonitepackage`
+        try pack_record(gpa, io, stdout_writer, args[1], args[3], args[4]);
         return 0;
     } else {
         var buf: [1024]u8 = undefined;
@@ -54,10 +58,10 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " list\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_list)});
     try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " pack R-item-id output.resonitepackage\n", .{arg0});
-    try writer.print("    Reads an item from your inventory, and saves it as a .resonitepackage.\n", .{});
+    try writer.print("    {s}\n", .{KSK(.cli_usage_pack)});
 }
 
-fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8) !void {
+fn list_records(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8) !void {
     // Don't forget to flush!
     defer writer.flush() catch {};
 
@@ -67,19 +71,13 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
     // - The first thing starting with "U-"
     var base = try Io.Dir.cwd().openDir(io, base_dir, .{ .iterate = true });
     defer base.close(io);
-    var opt_result_assets: ?Io.Dir = null;
-    defer if (opt_result_assets) |d| d.close(io);
     var opt_result_user_records: ?Io.Dir = null;
     defer if (opt_result_user_records) |d| d.close(io);
     {
         var iter = base.iterate();
         while (try iter.next(io)) |entry| {
             if (entry.kind == .directory) {
-                if (std.mem.eql(u8, entry.name, "Assets")) {
-                    if (opt_result_assets == null) {
-                        opt_result_assets = base.openDir(io, entry.name, .{}) catch null;
-                    }
-                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
+                if (std.mem.startsWith(u8, entry.name, "U-")) {
                     if (opt_result_user_records == null) user_dir: {
                         var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
                         defer user_dir.close(io);
@@ -89,15 +87,10 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
             }
         }
     }
-    const assets = &(opt_result_assets orelse {
-        log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
-        return error.FileNotFound;
-    });
     const user = &(opt_result_user_records orelse {
         log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
         return error.FileNotFound;
     });
-    _ = .{assets};
 
     // Prepare an arena for all the JSON data
     var json_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -174,6 +167,66 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
     for (record_list.items) |*record| {
         try writer.print("- \"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{ record.id, record.path, record.creationTime, record.name, record.recordType, record.assetUri });
     }
+}
+
+// Watch out! Here comes the copy-paste!
+fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8, record_id: []const u8, out_fname: []const u8) !void {
+    // Don't forget to flush!
+    defer writer.flush() catch {};
+
+    // Get any subdirectories that we might care about
+    // We want these subdirectories:
+    // - "Assets"
+    // - The first thing starting with "U-"
+    var base = try Io.Dir.cwd().openDir(io, base_dir, .{ .iterate = true });
+    defer base.close(io);
+    var opt_result_assets: ?Io.Dir = null;
+    defer if (opt_result_assets) |d| d.close(io);
+    var opt_result_user_records: ?Io.Dir = null;
+    defer if (opt_result_user_records) |d| d.close(io);
+    {
+        var iter = base.iterate();
+        while (try iter.next(io)) |entry| {
+            if (entry.kind == .directory) {
+                if (std.mem.eql(u8, entry.name, "Assets")) {
+                    if (opt_result_assets == null) {
+                        opt_result_assets = base.openDir(io, entry.name, .{}) catch null;
+                    }
+                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
+                    if (opt_result_user_records == null) user_dir: {
+                        var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
+                        defer user_dir.close(io);
+                        opt_result_user_records = user_dir.openDir(io, "Records", .{ .iterate = true }) catch null;
+                    }
+                }
+            }
+        }
+    }
+    const assets = &(opt_result_assets orelse {
+        log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
+        return error.FileNotFound;
+    });
+    const user = &(opt_result_user_records orelse {
+        log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
+        return error.FileNotFound;
+    });
+    _ = .{ user, assets };
+
+    // Prepare an arena for all the JSON data
+    var json_arena_base = std.heap.ArenaAllocator.init(gpa);
+    defer json_arena_base.deinit();
+    const json_arena = json_arena_base.allocator();
+
+    // Set up a list of all the records we care about
+    var record_list: std.ArrayList(record_t) = .empty;
+
+    // TODO!
+    _ = &record_list;
+    _ = json_arena;
+    _ = record_id;
+    _ = out_fname;
+
+    log.debug("TODO!", .{});
 }
 
 pub const record_t = struct {

@@ -12,6 +12,7 @@ pub const KSKTAG = union(enum) {
     cli_usage: void,
     cli_usage_show_this_help: void,
     cli_usage_list: void,
+    cli_usage_pack: void,
     cli_usage_hint: struct { buf: *[1024]u8, arg0: []const u8 },
     cli_err_invalid_args: void,
     err_could_not_find_assets_dir: void,
@@ -53,6 +54,10 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
         .cli_usage_list => switch (locale) {
             .ja => "アカウントバックアップを読み込んでインベントリに全部を見せる。",
             else => "Reads the account backup and lists everything in your inventory.",
+        },
+        .cli_usage_pack => switch (locale) {
+            .ja => "インベントリから読み込んで*.resonitepackageに保存する。",
+            else => "Reads an item from your inventory, and saves it as a *.resonitepackage.",
         },
         .cli_usage_hint => |d| switch (locale) {
             .ja => std.mem.printSentinel(d.buf, "助けのために: {s} --help", .{d.arg0}, 0) catch unreachable,
