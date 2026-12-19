@@ -31,4 +31,10 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
+
+    const beep_when_done = b.step("all-beep", "Do everything and beep when done (needs SoX `play` command)");
+    const beep_when_done_cmd = b.addSystemCommand(&.{ "play", "-q", "-n", "-c1", "-r44100", "synth", "sin", "1000", "0.1", "trim", "0", "0.1", "gain", "-6" });
+    beep_when_done.dependOn(&beep_when_done_cmd.step);
+    beep_when_done_cmd.step.dependOn(test_step);
+    beep_when_done_cmd.step.dependOn(b.default_step);
 }
