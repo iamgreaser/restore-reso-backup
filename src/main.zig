@@ -104,6 +104,9 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
     defer json_arena_base.deinit();
     const json_arena = json_arena_base.allocator();
 
+    // Set up a list of all the records we care about
+    var record_list: std.ArrayList(record_t) = .empty;
+
     // Now iterate!
     {
         var iter = user.iterate();
@@ -121,9 +124,24 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
                 log.err("{s}: could not parse record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
-            _ = &record;
-            log.debug("record: {} \"{s}\" \"{?s}\" \"{?s}\" \"{?s}\"", .{ record.recordType, record.id, record.path, record.name, record.assetUri });
+
+            // Currently, only objects are supported.
+            if (record.recordType == .object) {
+                //log.debug("record: {} \"{s}\" \"{?s}\" \"{?s}\" \"{?s}\"", .{ record.recordType, record.id, record.path, record.name, record.assetUri });
+                // Add this to the list!
+                // WARNING: This will fail if it can't add an item to the list!
+                // (I trust your OS's memory management code and your system's memory way more than I trust FrooxEngine to spit out a consistent format.)
+                try record_list.append(json_arena, record);
+            }
         }
+    }
+
+    // Sort records
+    std.sort.block(record_t, record_list.items, {}, record_t.sort_less_fn);
+
+    // Print record list
+    for (record_list.items) |*record| {
+        try writer.print("- \"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{ record.id, record.path, record.creationTime, record.name, record.recordType, record.assetUri });
     }
 }
 
@@ -133,4 +151,27 @@ pub const record_t = struct {
     name: ?[]const u8 = null,
     assetUri: ?[]const u8 = null,
     path: ?[]const u8 = null,
+    creationTime: ?[]const u8 = null,
+    lastModificationTime: ?[]const u8 = null,
+
+    pub fn sort_less_fn(_ctx: void, lhs: record_t, rhs: record_t) bool {
+        _ = _ctx;
+        // Sort by path, nulls last (greater)
+        if (lhs.path) |lp| {
+            if (rhs.path) |rp| {
+                switch (std.mem.order(u8, lp, rp)) {
+                    .lt => return true,
+                    .gt => return false,
+                    .eq => {}, // Continue
+                }
+            } else {
+                return true;
+            }
+        } else if (rhs.name != null) {
+            return false;
+        }
+
+        // If equal, sort by creation time, assuming not null
+        return std.mem.lessThan(u8, lhs.creationTime.?, rhs.creationTime.?);
+    }
 };
