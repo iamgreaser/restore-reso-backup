@@ -45,6 +45,13 @@ pub const record_t = struct {
         // If equal, sort by creation time, assuming not null
         return std.mem.lessThan(u8, lhs.creationTime.?, rhs.creationTime.?);
     }
+
+    pub fn read_asset(record: *const record_t, gpa: std.mem.Allocator, io: Io, assets_dir: *Io.Dir, name: []const u8) ![]u8 {
+        _ = record;
+        const file_data = try assets_dir.readFileAlloc(io, name, gpa, .unlimited);
+        errdefer gpa.free(file_data);
+        return file_data;
+    }
 };
 
 pub const record_uri_t = struct {

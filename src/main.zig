@@ -5,6 +5,7 @@ const Io = std.Io;
 const rrb = @import("restore_reso_backup");
 const KSK = rrb.KSK;
 const record_t = rrb.record_t;
+const record_uri_t = rrb.record_uri_t;
 
 const SEP = std.fs.path.sep_str;
 
@@ -212,7 +213,6 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []c
         log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
         return error.FileNotFound;
     });
-    _ = .{ user, assets };
 
     // Prepare an arena for all the JSON data
     var json_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -228,9 +228,16 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []c
         .ignore_unknown_fields = true,
     });
 
-    log.debug("record {s} = \"{s}\"", .{ record_id, record.assetUri.? });
+    const record_uri = try record_uri_t.decode(record.assetUri.?);
+    log.debug("record {s} = \"{s}\" scheme={s} user={s}, id={s}, format={s}", .{ record_id, record.name orelse "(null)", record_uri.scheme, record_uri.user orelse "", record_uri.id, record_uri.format orelse "" });
     for (record.assetManifest orelse &.{}) |asset_info| {
         log.debug("- {s} = {d} bytes", .{ asset_info.hash, asset_info.bytes });
+        const data = try record.read_asset(gpa, io, assets, asset_info.hash);
+        defer gpa.free(data);
+        if (asset_info.bytes != data.len) {
+            log.err("Asset {s} size mismatch: expected {d} bytes, got {d} bytes", .{ asset_info.hash, asset_info.bytes, data.len });
+            return error.AssetCorrupted;
+        }
     }
 
     _ = out_fname;
