@@ -1,3 +1,5 @@
+# WARNING! WARNING! WARNING! If you run a backup with ResoniteAccountDownloader and the download fails part way through, it will dump a bunch of empty files where the assets should be, and then if you attempt to update the backup, it will skip these files, and you will have a corrupt backup! Before you start deleting things, make damn sure this hasn't happened!
+
 This will soon have a tool to take any [ResoniteAccountDownloader](https://github.com/Yellow-Dog-Man/ResoniteAccountDownloader) backup and convert it to a resonitepackage, so that it can be re-imported at will.
 
 ## Roadmap
