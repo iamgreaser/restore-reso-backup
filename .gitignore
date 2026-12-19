@@ -1,3 +1,4 @@
-# Zig outputs
+# Zig outputs and miscellany
 .zig-cache/
 zig-out/
+zig-pkg/

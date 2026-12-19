@@ -1,8 +1,27 @@
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+
+    const translate_c = b.dependency("translate_c", .{});
+    const c_libs: Translator = .init(translate_c, .{
+        .c_source_file = b.path("src/c_includes.h"),
+        .target = target,
+        .optimize = optimize,
+        .link_system_libs = switch (target.result.os.tag) {
+            .windows => &.{
+                // TODO!
+            },
+            else => &.{
+                .{ .name = "brotlicommon", .options = .{} },
+                .{ .name = "brotlidec", .options = .{} },
+                .{ .name = "brotlienc", .options = .{} },
+            },
+        },
+    });
+
     const mod = b.addModule("restore_reso_backup", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -15,6 +34,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "restore_reso_backup", .module = mod },
+                .{ .name = "C", .module = c_libs.mod },
             },
         }),
     });
