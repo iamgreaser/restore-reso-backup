@@ -1,1 +1,3 @@
-# Nothing yet, I just want this file to exist.
+# Zig outputs
+.zig-cache/
+zig-out/
