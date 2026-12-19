@@ -110,50 +110,27 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
         each_entry: while (try iter.next(io)) |entry| {
             if (entry.kind != .file) continue :each_entry;
             // Load this file!
-            const file_data = try user.readFileAlloc(io, entry.name, json_arena, .unlimited);
-            //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
-            const root = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
-
-            // Just in case this parses wrong.
-            const recordType = root.object.get("recordType") orelse {
-                log.err("{s}: recordType is missing", .{entry.name});
+            const file_data = user.readFileAlloc(io, entry.name, json_arena, .unlimited) catch |e| {
+                log.err("{s}: could not load record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
-            if (recordType != .string) {
-                log.err("{s}: recordType must be a string", .{entry.name});
+            //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
+            const record = std.json.parseFromSliceLeaky(record_t, json_arena, file_data, .{
+                .ignore_unknown_fields = true,
+            }) catch |e| {
+                log.err("{s}: could not parse record: {}", .{ entry.name, e });
                 continue :each_entry;
-            }
-
-            // If the "path" is null, it was probably sent as part of a message.
-            // Paths normally use \backslashes\, but sometimes they use /forwardslashes/.
-            // This can be useful for debugging.
-            // "assetUri" is null for directories.
-            if (false) {
-                log.debug("{s}: \"{s}\": \"{s}\"", .{ entry.name, switch (root.object.get("path").?) {
-                    .string => |s| s,
-                    else => "(null?)",
-                }, root.object.get("name").?.string });
-            }
-
-            if (std.mem.eql(u8, recordType.string, "directory")) {
-                // directory
-            } else if (std.mem.eql(u8, recordType.string, "link")) {
-                // link
-            } else if (std.mem.eql(u8, recordType.string, "object")) {
-                // object
-            } else if (std.mem.eql(u8, recordType.string, "world")) {
-                // world
-            } else if (std.mem.eql(u8, recordType.string, "texture")) {
-                // texture
-                // This is usually your display picture.
-                // It could also be an old one which no longer exists.
-            } else if (std.mem.eql(u8, recordType.string, "audio")) {
-                // audio
-                // These are usually voice messages that you've sent.
-            } else {
-                log.err("unhandled recordType: \"{s}\"", .{recordType.string});
-                continue :each_entry;
-            }
+            };
+            _ = &record;
+            log.debug("record: {} \"{s}\" \"{?s}\" \"{?s}\" \"{?s}\"", .{ record.recordType, record.id, record.path, record.name, record.assetUri });
         }
     }
 }
+
+pub const record_t = struct {
+    id: []const u8,
+    recordType: enum(u8) { directory, link, object, world, texture, audio },
+    name: ?[]const u8 = null,
+    assetUri: ?[]const u8 = null,
+    path: ?[]const u8 = null,
+};
