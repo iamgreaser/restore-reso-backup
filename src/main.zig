@@ -4,6 +4,8 @@ const rrb = @import("restore_reso_backup");
 const Io = std.Io;
 const KSK = rrb.KSK;
 
+const SEP = std.fs.path.sep_str;
+
 // Return codes:
 // - 0 = success
 // - 1 = failure
@@ -49,17 +51,15 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     try writer.print("  {s} --help\n", .{arg0});
     try writer.print("  {s}\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_show_this_help)});
-    try writer.print("  {s} path/to/backup/dir/ list\n", .{arg0});
+    try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " list\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_list)});
-    try writer.print("  {s} path/to/backup/dir/ pack R-item-id output.resonitepackage\n", .{arg0});
+    try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " pack R-item-id output.resonitepackage\n", .{arg0});
     try writer.print("    Reads an item from your inventory, and saves it as a .resonitepackage.\n", .{});
 }
 
 fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8) !void {
     // Don't forget to flush!
     defer writer.flush() catch {};
-
-    _ = gpa;
 
     // Get any subdirectories that we might care about
     // We want these subdirectories:
@@ -69,19 +69,21 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
     defer base.close(io);
     var opt_result_assets: ?Io.Dir = null;
     defer if (opt_result_assets) |d| d.close(io);
-    var opt_result_user: ?Io.Dir = null;
-    defer if (opt_result_user) |d| d.close(io);
+    var opt_result_user_records: ?Io.Dir = null;
+    defer if (opt_result_user_records) |d| d.close(io);
     {
         var iter = base.iterate();
         while (try iter.next(io)) |entry| {
             if (entry.kind == .directory) {
-                if (!std.mem.eql(u8, entry.name, "Assets")) {
+                if (std.mem.eql(u8, entry.name, "Assets")) {
                     if (opt_result_assets == null) {
-                        opt_result_assets = try base.openDir(io, entry.name, .{});
+                        opt_result_assets = base.openDir(io, entry.name, .{}) catch null;
                     }
-                } else if (!std.mem.startsWith(u8, entry.name, "U-")) {
-                    if (opt_result_user == null) {
-                        opt_result_user = try base.openDir(io, entry.name, .{});
+                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
+                    if (opt_result_user_records == null) user_dir: {
+                        var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
+                        defer user_dir.close(io);
+                        opt_result_user_records = user_dir.openDir(io, "Records", .{ .iterate = true }) catch null;
                     }
                 }
             }
@@ -89,12 +91,69 @@ fn list_files(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []co
     }
     const assets = &(opt_result_assets orelse {
         log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
-        return error.NotFound;
+        return error.FileNotFound;
     });
-    const user = &(opt_result_user orelse {
+    const user = &(opt_result_user_records orelse {
         log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
-        return error.NotFound;
+        return error.FileNotFound;
     });
-    _ = .{ assets, user };
-    log.warn("TODO!", .{});
+    _ = .{assets};
+
+    // Prepare an arena for all the JSON data
+    var json_arena_base = std.heap.ArenaAllocator.init(gpa);
+    defer json_arena_base.deinit();
+    const json_arena = json_arena_base.allocator();
+
+    // Now iterate!
+    {
+        var iter = user.iterate();
+        each_entry: while (try iter.next(io)) |entry| {
+            if (entry.kind != .file) continue :each_entry;
+            // Load this file!
+            const file_data = try user.readFileAlloc(io, entry.name, json_arena, .unlimited);
+            //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
+            const root = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
+
+            // Just in case this parses wrong.
+            const recordType = root.object.get("recordType") orelse {
+                log.err("{s}: recordType is missing", .{entry.name});
+                continue :each_entry;
+            };
+            if (recordType != .string) {
+                log.err("{s}: recordType must be a string", .{entry.name});
+                continue :each_entry;
+            }
+
+            // If the "path" is null, it was probably sent as part of a message.
+            // Paths normally use \backslashes\, but sometimes they use /forwardslashes/.
+            // This can be useful for debugging.
+            // "assetUri" is null for directories.
+            if (false) {
+                log.debug("{s}: \"{s}\": \"{s}\"", .{ entry.name, switch (root.object.get("path").?) {
+                    .string => |s| s,
+                    else => "(null?)",
+                }, root.object.get("name").?.string });
+            }
+
+            if (std.mem.eql(u8, recordType.string, "directory")) {
+                // directory
+            } else if (std.mem.eql(u8, recordType.string, "link")) {
+                // link
+            } else if (std.mem.eql(u8, recordType.string, "object")) {
+                // object
+            } else if (std.mem.eql(u8, recordType.string, "world")) {
+                // world
+            } else if (std.mem.eql(u8, recordType.string, "texture")) {
+                // texture
+                // This is usually your display picture.
+                // It could also be an old one which no longer exists.
+            } else if (std.mem.eql(u8, recordType.string, "audio")) {
+                // audio
+                // These are usually voice messages that you've sent.
+            } else {
+                log.err("unhandled recordType: \"{s}\"", .{recordType.string});
+                continue :each_entry;
+            }
+        }
+    }
 }

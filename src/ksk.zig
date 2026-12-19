@@ -6,6 +6,8 @@ const log = std.log.scoped(.rrb_ksk);
 pub const locale_t = enum(u8) { en_GB, ja };
 pub var current_locale: locale_t = .en_GB;
 
+const SEP = std.fs.path.sep_str;
+
 pub const KSKTAG = union(enum) {
     cli_usage: void,
     cli_usage_show_this_help: void,
@@ -65,8 +67,8 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
             else => "Could not find \"Assets\" subdirectory",
         },
         .err_could_not_find_user_dir => switch (locale) {
-            .ja => "ユーザーの「U-*」ディレクトリを見つけれなかった",
-            else => "Could not find a \"U-*\" subdirectory for the user",
+            .ja => "ユーザーの「U-*" ++ SEP ++ "Records」ディレクトリを見つけれなかった",
+            else => "Could not find a \"U-*" ++ SEP ++ "Records\" subdirectory for the user",
         },
     };
 }
