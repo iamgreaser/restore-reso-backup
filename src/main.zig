@@ -289,28 +289,8 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         const root_input_ptr = asset_map.getPtr(try json_arena.print("Assets/{s}", .{record_uri.id})) orelse unreachable;
         if (std.mem.startsWith(u8, root_input_ptr.data, "FrDT\x00\x00\x00\x00\x03")) {
             // .brson
-            const decoder = C.BrotliDecoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
-                return error.DecompressFailed;
-            };
-            defer C.BrotliDecoderDestroyInstance(decoder);
-            var total_out: usize = 0;
-            var available_in: usize = root_input_ptr.data[9..].len;
-            var next_in: [*c]const u8 = root_input_ptr.data[9..].ptr;
-
-            var out_buf: [16384]u8 = undefined;
-            each_decode: while (true) {
-                var available_out: usize = out_buf.len;
-                var next_out: [*c]u8 = &out_buf[0];
-                const done = switch (C.BrotliDecoderDecompressStream(decoder, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
-                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
-                    else => unreachable,
-                };
-                try root_writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
-                if (done) break :each_decode;
-            }
+            var reader = Io.Reader.fixed(root_input_ptr.data[9..]);
+            try rrb.brotli.decompress(gpa, &reader, root_writer);
             try root_writer.flush();
             log.debug("Decompressed root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
         } else {
@@ -333,7 +313,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         const root_compressor = &root_compressor_base.writer;
         try root_compressor.writeAll("FrDT\x00\x00\x00\x00\x03");
         {
-            const encoder = C.BrotliEncoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
+            const encoder = C.BrotliEncoderCreateInstance(rrb.brotli.brotli_allocator_alloc, rrb.brotli.brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
                 return error.CompressFailed;
             };
             defer C.BrotliEncoderDestroyInstance(encoder);
@@ -499,21 +479,3 @@ const asset_entry_t = struct {
     data: []u8,
     offset: ?u32 = null,
 };
-
-const mem_wrapper_t = struct {
-    size: usize,
-    data: [0]u8,
-};
-fn brotli_allocator_alloc(opt_ud: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
-    const allocator: *std.mem.Allocator = @ptrCast(@alignCast(@constCast(opt_ud.?)));
-    const wrapper: *mem_wrapper_t = @ptrCast(allocator.allocBytesAligned(.of(mem_wrapper_t), size + @sizeOf(mem_wrapper_t), 0) catch return null);
-    wrapper.size = size;
-    return &wrapper.data;
-}
-fn brotli_allocator_free(opt_ud: ?*anyopaque, opt_addr: ?*anyopaque) callconv(.c) void {
-    if (opt_addr == null) return; // It is acceptable to pass NULL as an address, and one MUST do nothing in that case.
-    const allocator: *std.mem.Allocator = @ptrCast(@alignCast(@constCast(opt_ud.?)));
-    // Why yes, this part is ugly, bear with me on this one.
-    const wrapper: *mem_wrapper_t = @ptrFromInt(@intFromPtr(opt_addr.?) - @sizeOf(mem_wrapper_t));
-    allocator.free(@as([]align(@alignOf(mem_wrapper_t)) u8, @alignCast(@as([*]u8, @ptrCast(@alignCast(wrapper)))[0 .. @sizeOf(mem_wrapper_t) + wrapper.size])));
-}
