@@ -296,10 +296,6 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         var writer_buf: [1024 * 16]u8 = undefined;
         var writer_obj = out_file.writer(io, &writer_buf);
         const writer = &writer_obj.interface;
-        // Make sure the stream is seekable!
-        // We need to be able to patch things!
-        // (We could stream the output, but that makes it unstreamable for input.)
-        try writer_obj.seekTo(0);
 
         // Main part
         {
@@ -317,37 +313,20 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
                 try writer.writeInt(u32, 0x04034B50, .little); // "PK\x03\x04"
                 try writer.writeInt(u16, 20, .little); // Minimum Zip file version
                 try writer.writeInt(u16, 0, .little); // General purpose bit flag
-                try writer.writeInt(u16, 8, .little); // Compression method (it's always 8 when it's not 0)
+                try writer.writeInt(u16, 0, .little); // Compression method (Deflate is slow and not even Resonite does that, so don't compress it)
                 try writer.writeInt(u16, 0, .little); // Last modified file time
                 try writer.writeInt(u16, 0, .little); // Last modified file date
                 try writer.writeInt(u32, std.hash.Crc32.hash(entry.data), .little); // CRC-32
-                const pos_compressed_size_1 = writer_obj.logicalPos();
-                try writer.writeInt(u32, 0, .little); // Compressed size - TO BE FILLED IN
+                try writer.writeInt(u32, @intCast(entry.data.len), .little); // Compressed size
                 try writer.writeInt(u32, @intCast(entry.data.len), .little); // Uncompressed size
                 try writer.writeInt(u16, @intCast(kv.key_ptr.*.len), .little); // File name length
                 try writer.writeInt(u16, 0, .little); // Extra field length
                 try writer.writeAll(kv.key_ptr.*); // File name
 
                 //
-                // Compressed data
+                // Data
                 //
-                const compressed_start = writer_obj.logicalPos();
-                {
-                    var compressor_buf: [std.compress.flate.max_window_len]u8 = undefined;
-                    var compressor: std.compress.flate.Compress = try .init(writer, &compressor_buf, .raw, .default);
-                    try compressor.writer.writeAll(entry.data);
-                    try compressor.finish();
-                }
-                const compressed_end = writer_obj.logicalPos();
-
-                //
-                // Go back and patch some values!
-                //
-                entry.compressed_size = @intCast(compressed_end - compressed_start);
-                const next_pos = writer_obj.logicalPos();
-                try writer_obj.seekTo(pos_compressed_size_1);
-                try writer.writeInt(u32, entry.compressed_size.?, .little);
-                try writer_obj.seekTo(next_pos);
+                try writer.writeAll(entry.data);
             }
         }
 
@@ -361,11 +340,11 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
                 try writer.writeInt(u16, 20 + (0 << 8), .little); // Zip file created by version
                 try writer.writeInt(u16, 20, .little); // Minimum Zip file version
                 try writer.writeInt(u16, 0, .little); // General purpose bit flag
-                try writer.writeInt(u16, 8, .little); // Compression method (it's always 8 when it's not 0)
+                try writer.writeInt(u16, 0, .little); // Compression method (Deflate is slow and not even Resonite does that, so don't compress it)
                 try writer.writeInt(u16, 0, .little); // Last modified file time
                 try writer.writeInt(u16, 0, .little); // Last modified file date
                 try writer.writeInt(u32, std.hash.Crc32.hash(entry.data), .little); // CRC-32
-                try writer.writeInt(u32, entry.compressed_size.?, .little); // Compressed size
+                try writer.writeInt(u32, @intCast(entry.data.len), .little); // Compressed size
                 try writer.writeInt(u32, @intCast(entry.data.len), .little); // Uncompressed size
                 try writer.writeInt(u16, @intCast(kv.key_ptr.*.len), .little); // File name length
                 try writer.writeInt(u16, 0, .little); // Extra field length
@@ -399,5 +378,4 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
 const asset_entry_t = struct {
     data: []u8,
     offset: ?u32 = null,
-    compressed_size: ?u32 = null,
 };
