@@ -311,76 +311,32 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         var root_compressor_base: std.Io.Writer.Allocating = .init(gpa);
         defer root_compressor_base.deinit();
         const root_compressor = &root_compressor_base.writer;
-        try root_compressor.writeAll("FrDT\x00\x00\x00\x00\x03");
         {
-            const encoder = C.BrotliEncoderCreateInstance(rrb.brotli.brotli_allocator_alloc, rrb.brotli.brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
-                return error.CompressFailed;
-            };
-            defer C.BrotliEncoderDestroyInstance(encoder);
-            var total_out: usize = 0;
-            var available_in: usize = bson_to_compress.len;
-            var next_in: [*c]const u8 = bson_to_compress.ptr;
-
-            // The compression stream API is weird.
-            // TODO: Make sense of this, I'm just forcing it
-            var out_buf: [16384]u8 = undefined;
-            each_encode: while (true) {
-                var available_out: usize = out_buf.len;
-                var next_out: [*c]u8 = &out_buf[0];
-                const done1 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_PROCESS, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
-                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
-                    else => unreachable,
-                };
-                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
-                if (!done1) continue :each_encode;
-                const done2 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
-                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
-                    else => unreachable,
-                };
-                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
-                if (done2) break :each_encode;
-            }
-            each_finish: while (true) {
-                var available_out: usize = out_buf.len;
-                var next_out: [*c]u8 = &out_buf[0];
-                const done = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FINISH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
-                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
-                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
-                    else => unreachable,
-                };
-                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
-                if (done) break :each_finish;
-            }
+            try root_compressor.writeAll("FrDT\x00\x00\x00\x00\x03");
+            var reader = Io.Reader.fixed(bson_to_compress);
+            try rrb.brotli.compress(gpa, &reader, root_compressor);
             try root_compressor.flush();
-            log.debug("Compressed root {d} bytes -> {d} bytes", .{ bson_to_compress.len, root_compressor_base.written().len });
+        }
+        log.debug("Compressed root {d} bytes -> {d} bytes", .{ bson_to_compress.len, root_compressor_base.written().len });
 
-            // Replace it!
-            replace_hash_size: {
-                for (raw_record.object.get("assetManifest").?.array.items) |*asset_info| {
-                    if (std.mem.eql(u8, asset_info.object.get("hash").?.string, record_uri.id)) {
-                        try asset_info.object.put(json_arena, "bytes", .{ .integer = @intCast(root_compressor_base.written().len) });
-                        break :replace_hash_size;
-                    }
+        // Replace it!
+        replace_hash_size: {
+            for (raw_record.object.get("assetManifest").?.array.items) |*asset_info| {
+                if (std.mem.eql(u8, asset_info.object.get("hash").?.string, record_uri.id)) {
+                    try asset_info.object.put(json_arena, "bytes", .{ .integer = @intCast(root_compressor_base.written().len) });
+                    break :replace_hash_size;
                 }
-                log.err("Could not find root record in asset manifest", .{});
-                return error.AssetManifestUpdateFailed;
             }
+            log.err("Could not find root record in asset manifest", .{});
+            return error.AssetManifestUpdateFailed;
+        }
+        {
+            const old = root_input_ptr.data;
+            const new = try root_compressor_base.toOwnedSlice();
+            errdefer gpa.free(new);
             {
-                const old = root_input_ptr.data;
-                const new = try root_compressor_base.toOwnedSlice();
-                errdefer gpa.free(new);
-                {
-                    root_input_ptr.data = new;
-                    gpa.free(old);
-                }
+                root_input_ptr.data = new;
+                gpa.free(old);
             }
         }
     }

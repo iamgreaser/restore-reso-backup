@@ -32,6 +32,58 @@ pub fn decompress(gpa: std.mem.Allocator, reader: *Io.Reader, writer: *Io.Writer
     }
 }
 
+pub fn compress(gpa: std.mem.Allocator, reader: *Io.Reader, writer: *Io.Writer) !void {
+    const encoder = C.BrotliEncoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
+        return error.CompressFailed;
+    };
+    defer C.BrotliEncoderDestroyInstance(encoder);
+    var total_out: usize = 0;
+
+    // The compression stream API is weird.
+    // TODO: Make sense of this, I'm just forcing it
+    var out_buf: [16384]u8 = undefined;
+    each_encode: while (true) {
+        const in_slice = try reader.peekGreedy(0);
+        var available_in: usize = in_slice.len;
+        var next_in: [*c]const u8 = in_slice.ptr;
+        var available_out: usize = out_buf.len;
+        var next_out: [*c]u8 = &out_buf[0];
+        const done1 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_PROCESS, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
+            C.BROTLI_DECODER_RESULT_SUCCESS => true,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+            else => unreachable,
+        };
+        try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
+        if (!done1) continue :each_encode;
+        const done2 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
+            C.BROTLI_DECODER_RESULT_SUCCESS => true,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+            else => unreachable,
+        };
+        try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
+        if (done2) break :each_encode;
+    }
+    each_finish: while (true) {
+        var available_in: usize = 0;
+        var next_in: [*c]const u8 = null;
+        var available_out: usize = out_buf.len;
+        var next_out: [*c]u8 = &out_buf[0];
+        const done = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FINISH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
+            C.BROTLI_DECODER_RESULT_SUCCESS => true,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
+            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+            else => unreachable,
+        };
+        try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
+        if (done) break :each_finish;
+    }
+}
+
 pub const mem_wrapper_t = struct {
     size: usize,
     data: [0]u8,
