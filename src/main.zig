@@ -7,6 +7,8 @@ const KSK = rrb.KSK;
 const record_t = rrb.record_t;
 const record_uri_t = rrb.record_uri_t;
 
+const C = @import("C");
+
 const SEP = std.fs.path.sep_str;
 
 // Return codes:
@@ -279,11 +281,64 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
     }
     log.debug("R-Main.record dump: [{s}]", .{record_writer_base.written()});
 
-    // TODO: Decompress .brson / .7zbson (the latter is important for stuff migrated from NeosVR)
-    // TODO: Debraindamage BSON back into JSON
-    // TODO: Modify URIs in JSON
-    // TODO: Braindamage JSON into BSON
-    // TODO: Compress .brson
+    // Decompress .brson / .7zbson (the latter is important for stuff migrated from NeosVR)
+    {
+        var root_writer_base: std.Io.Writer.Allocating = .init(gpa);
+        defer root_writer_base.deinit();
+        const root_writer = &root_writer_base.writer;
+        const root_input_ptr = asset_map.get(try json_arena.print("Assets/{s}", .{record_uri.id})) orelse unreachable;
+        if (std.mem.startsWith(u8, root_input_ptr.data, "FrDT\x00\x00\x00\x00\x03")) {
+            // .brson
+            const decoder = C.BrotliDecoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
+                return error.DecompressFailed;
+            };
+            defer C.BrotliDecoderDestroyInstance(decoder);
+            var total_out: usize = 0;
+            var available_in: usize = root_input_ptr.data[9..].len;
+            var next_in: [*c]const u8 = root_input_ptr.data[9..].ptr;
+
+            var out_buf: [16384]u8 = undefined;
+            each_decode: while (true) {
+                var available_out: usize = out_buf.len;
+                var next_out: [*c]u8 = &out_buf[0];
+                const done = switch (C.BrotliDecoderDecompressStream(decoder, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
+                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+                    else => unreachable,
+                };
+                try root_writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
+                if (done) break :each_decode;
+            }
+            try root_writer.flush();
+            log.debug("Decompressed root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
+        } else {
+            // TODO: Detect .7zbson LZMA!
+            // TODO: Remember how that works! I think it was LZMA1? I do remember it injecting bytes into it for no reason...
+            log.err("unhandled root object file", .{});
+            return error.DecompressUnknownFile;
+        }
+
+        // TODO: Debraindamage BSON back into JSON
+
+        // TODO: Modify URIs in JSON
+
+        // TODO: Braindamage JSON into BSON
+
+        // TODO: Compress .brson
+        var root_compressor_base: std.Io.Writer.Allocating = .init(gpa);
+        defer root_compressor_base.deinit();
+        const root_compressor = &root_compressor_base.writer;
+        {
+            const encoder = C.BrotliEncoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
+                return error.CompressFailed;
+            };
+            defer C.BrotliEncoderDestroyInstance(encoder);
+            // TODO!
+        }
+        _ = root_compressor;
+    }
 
     // Pack it all into a Zip output file
     log.info("Writing resonitepackage \"{s}\"", .{out_fname});
@@ -379,3 +434,21 @@ const asset_entry_t = struct {
     data: []u8,
     offset: ?u32 = null,
 };
+
+const mem_wrapper_t = struct {
+    size: usize,
+    data: [0]u8,
+};
+fn brotli_allocator_alloc(opt_ud: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
+    const allocator: *std.mem.Allocator = @ptrCast(@alignCast(@constCast(opt_ud.?)));
+    const wrapper: *mem_wrapper_t = @ptrCast(allocator.allocBytesAligned(.of(mem_wrapper_t), size + @sizeOf(mem_wrapper_t), 0) catch return null);
+    wrapper.size = size;
+    return &wrapper.data;
+}
+fn brotli_allocator_free(opt_ud: ?*anyopaque, opt_addr: ?*anyopaque) callconv(.c) void {
+    if (opt_addr == null) return; // It is acceptable to pass NULL as an address, and one MUST do nothing in that case.
+    const allocator: *std.mem.Allocator = @ptrCast(@alignCast(@constCast(opt_ud.?)));
+    // Why yes, this part is ugly, bear with me on this one.
+    const wrapper: *mem_wrapper_t = @ptrFromInt(@intFromPtr(opt_addr.?) - @sizeOf(mem_wrapper_t));
+    allocator.free(@as([]align(@alignOf(mem_wrapper_t)) u8, @alignCast(@as([*]u8, @ptrCast(@alignCast(wrapper)))[0 .. @sizeOf(mem_wrapper_t) + wrapper.size])));
+}
