@@ -308,7 +308,21 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         // Debraindamage BSON into JSON
         const root_data = try rrb.bson.decode(bson_arena, root_writer_base.written());
 
-        // TODO: Modify URIs in JSON
+        // Modify URIs in JSON
+        for (root_data.object.get("Assets").?.array.items) |*it| {
+            if (it.object.get("Data").?.object.getPtr("URL")) |uri| {
+                const old = uri.object.get("Data").?.string;
+                log.debug("Item URI \"{s}\"", .{old});
+                if (std.mem.startsWith(u8, old, "@resdb:///")) {
+                    // We need a packdb URL
+                    const old_uri = try record_uri_t.decode(old[1..]);
+                    var new_buf: [1024]u8 = undefined;
+                    const new = try std.mem.print(&new_buf, "@packdb:///{s}", .{old_uri.id});
+                    log.debug("Changing URI to \"{s}\"", .{new});
+                    try uri.object.put(bson_arena, "Data", .{ .string = try bson_arena.dupe(u8, new) });
+                }
+            }
+        }
 
         // Some debugging information if you want it
         if (false) {
