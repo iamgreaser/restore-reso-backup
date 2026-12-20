@@ -300,14 +300,35 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
             return error.DecompressUnknownFile;
         }
 
-        // TODO: Debraindamage BSON back into JSON
+        // Prepare an arena for the BSON data
+        var bson_arena_base = std.heap.ArenaAllocator.init(gpa);
+        defer bson_arena_base.deinit();
+        const bson_arena = bson_arena_base.allocator();
+
+        // Debraindamage BSON into JSON
+        const root_data = try rrb.bson.decode(bson_arena, root_writer_base.written());
 
         // TODO: Modify URIs in JSON
 
-        // TODO: Braindamage JSON into BSON
+        // Some debugging information if you want it
+        if (false) {
+            var debug_writer_base: std.Io.Writer.Allocating = .init(gpa);
+            defer debug_writer_base.deinit();
+            const debug_writer = &debug_writer_base.writer;
+            try std.json.Stringify.value(root_data, .{
+                .whitespace = .indent_2,
+                .escape_unicode = false,
+            }, debug_writer);
+            log.debug("Root asset dump: [{s}]", .{debug_writer_base.written()});
+        }
+
+        // Braindamage JSON into BSON
+        const bson_to_compress = try rrb.bson.encode(gpa, root_data);
+        defer gpa.free(bson_to_compress);
+        const round_trip_data = try rrb.bson.decode(bson_arena, bson_to_compress);
+        _ = round_trip_data;
 
         // Compress .brson
-        const bson_to_compress = root_writer_base.written();
         var root_compressor_base: std.Io.Writer.Allocating = .init(gpa);
         defer root_compressor_base.deinit();
         const root_compressor = &root_compressor_base.writer;

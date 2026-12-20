@@ -7,6 +7,7 @@ const ksk_module = @import("ksk.zig");
 pub const KSK = ksk_module.KSK;
 
 pub const brotli = @import("brotli.zig");
+pub const bson = @import("bson.zig");
 
 const C = @import("C");
 
