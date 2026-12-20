@@ -286,7 +286,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         var root_writer_base: std.Io.Writer.Allocating = .init(gpa);
         defer root_writer_base.deinit();
         const root_writer = &root_writer_base.writer;
-        const root_input_ptr = asset_map.get(try json_arena.print("Assets/{s}", .{record_uri.id})) orelse unreachable;
+        const root_input_ptr = asset_map.getPtr(try json_arena.print("Assets/{s}", .{record_uri.id})) orelse unreachable;
         if (std.mem.startsWith(u8, root_input_ptr.data, "FrDT\x00\x00\x00\x00\x03")) {
             // .brson
             const decoder = C.BrotliDecoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
@@ -315,7 +315,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
             log.debug("Decompressed root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
         } else {
             // TODO: Detect .7zbson LZMA!
-            // TODO: Remember how that works! I think it was LZMA1? I do remember it injecting bytes into it for no reason...
+            // TODO: Remember how that works! I think it was LZMA1? I do remember it injecting bytes into the header for some truly cursed reason... I believe it was a 5-byte header and then that gets interrupted by an 8-byte length?
             log.err("unhandled root object file", .{});
             return error.DecompressUnknownFile;
         }
@@ -326,18 +326,83 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
 
         // TODO: Braindamage JSON into BSON
 
-        // TODO: Compress .brson
+        // Compress .brson
+        const bson_to_compress = root_writer_base.written();
         var root_compressor_base: std.Io.Writer.Allocating = .init(gpa);
         defer root_compressor_base.deinit();
         const root_compressor = &root_compressor_base.writer;
+        try root_compressor.writeAll("FrDT\x00\x00\x00\x00\x03");
         {
             const encoder = C.BrotliEncoderCreateInstance(brotli_allocator_alloc, brotli_allocator_free, @ptrCast(@alignCast(@constCast(&gpa)))) orelse {
                 return error.CompressFailed;
             };
             defer C.BrotliEncoderDestroyInstance(encoder);
-            // TODO!
+            var total_out: usize = 0;
+            var available_in: usize = bson_to_compress.len;
+            var next_in: [*c]const u8 = bson_to_compress.ptr;
+
+            // The compression stream API is weird.
+            // TODO: Make sense of this, I'm just forcing it
+            var out_buf: [16384]u8 = undefined;
+            each_encode: while (true) {
+                var available_out: usize = out_buf.len;
+                var next_out: [*c]u8 = &out_buf[0];
+                const done1 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_PROCESS, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
+                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+                    else => unreachable,
+                };
+                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
+                if (!done1) continue :each_encode;
+                const done2 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
+                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+                    else => unreachable,
+                };
+                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
+                if (done2) break :each_encode;
+            }
+            each_finish: while (true) {
+                var available_out: usize = out_buf.len;
+                var next_out: [*c]u8 = &out_buf[0];
+                const done = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FINISH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+                    C.BROTLI_DECODER_RESULT_ERROR => return error.DecompressBrotliError,
+                    C.BROTLI_DECODER_RESULT_SUCCESS => true,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.DecompresBrotliEndOfInputStream,
+                    C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+                    else => unreachable,
+                };
+                try root_compressor.writeAll(out_buf[0 .. out_buf.len - available_out]);
+                if (done) break :each_finish;
+            }
+            try root_compressor.flush();
+            log.debug("Compressed root {d} bytes -> {d} bytes", .{ bson_to_compress.len, root_compressor_base.written().len });
+
+            // Replace it!
+            replace_hash_size: {
+                for (raw_record.object.get("assetManifest").?.array.items) |*asset_info| {
+                    if (std.mem.eql(u8, asset_info.object.get("hash").?.string, record_uri.id)) {
+                        try asset_info.object.put(json_arena, "bytes", .{ .integer = @intCast(root_compressor_base.written().len) });
+                        break :replace_hash_size;
+                    }
+                }
+                log.err("Could not find root record in asset manifest", .{});
+                return error.AssetManifestUpdateFailed;
+            }
+            {
+                const old = root_input_ptr.data;
+                const new = try root_compressor_base.toOwnedSlice();
+                errdefer gpa.free(new);
+                {
+                    root_input_ptr.data = new;
+                    gpa.free(old);
+                }
+            }
         }
-        _ = root_compressor;
     }
 
     // Pack it all into a Zip output file
