@@ -23,8 +23,8 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(arena);
     //for (args, 0..) |arg, i| log.info("arg {d}: {s}", .{ i, arg });
 
-    var stdout_writer_backing: [1024]u8 = undefined;
-    var stdout_writer_obj = Io.File.stdout().writer(io, &stdout_writer_backing);
+    var stdout_writer_buf: [1024]u8 = undefined;
+    var stdout_writer_obj = Io.File.stdout().writer(io, &stdout_writer_buf);
     const stdout_writer = &stdout_writer_obj.interface;
     if (args.len == 1) {
         // `rrb`
@@ -64,9 +64,9 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     try writer.print("    {s}\n", .{KSK(.cli_usage_pack)});
 }
 
-fn list_records(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8) !void {
+fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []const u8) !void {
     // Don't forget to flush!
-    defer writer.flush() catch {};
+    defer stdout.flush() catch {};
 
     // Get any subdirectories that we might care about
     // We want these subdirectories:
@@ -168,14 +168,14 @@ fn list_records(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []
 
     // Print record list
     for (record_list.items) |*record| {
-        try writer.print("- \"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{ record.id, record.path, record.creationTime, record.name, record.recordType, record.assetUri });
+        try stdout.print("- \"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{ record.id, record.path, record.creationTime, record.name, record.recordType, record.assetUri });
     }
 }
 
 // Watch out! Here comes the copy-paste!
-fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []const u8, record_id: []const u8, out_fname: []const u8) !void {
+fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []const u8, record_id: []const u8, out_fname: []const u8) !void {
     // Don't forget to flush!
-    defer writer.flush() catch {};
+    defer stdout.flush() catch {};
 
     // Get any subdirectories that we might care about
     // We want these subdirectories:
@@ -223,9 +223,18 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []c
     const file_data = try user.readFileAlloc(io, try json_arena.print("{s}.json", .{record_id}), json_arena, .unlimited);
     //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
     // Process the raw JSON record because we need to modify a few fields but keep the rest intact
-    const raw_record = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
+    var raw_record = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
     const record = try std.json.parseFromValueLeaky(record_t, json_arena, raw_record, .{
         .ignore_unknown_fields = true,
+    });
+
+    // Set up a dictionary of assets
+    var asset_map: std.StringArrayHashMapUnmanaged(asset_entry_t) = .empty;
+    defer ({
+        // Release asset data
+        for (asset_map.values()) |entry| gpa.free(entry.data);
+        // Free map!
+        asset_map.clearAndFree(gpa);
     });
 
     const record_uri = try record_uri_t.decode(record.assetUri.?);
@@ -233,13 +242,162 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, writer: *Io.Writer, base_dir: []c
     for (record.assetManifest orelse &.{}) |asset_info| {
         log.debug("- {s} = {d} bytes", .{ asset_info.hash, asset_info.bytes });
         const data = try record.read_asset(gpa, io, assets, asset_info.hash);
-        defer gpa.free(data);
+        errdefer gpa.free(data);
         if (asset_info.bytes != data.len) {
             log.err("Asset {s} size mismatch: expected {d} bytes, got {d} bytes", .{ asset_info.hash, asset_info.bytes, data.len });
             return error.AssetCorrupted;
         }
+        try asset_map.putNoClobber(gpa, try json_arena.print("Assets/{s}", .{asset_info.hash}), .{ .data = data });
     }
 
-    _ = out_fname;
-    log.debug("TODO!", .{});
+    // Update record
+    // Set ID to "R-Main" otherwise it will break
+    try raw_record.object.put(gpa, "id", .{ .string = try json_arena.dupe(u8, "R-Main") });
+    // Use packdb for asset URI
+    if (std.mem.eql(u8, record_uri.scheme, "resdb")) {
+        log.debug("Converting resdb to packdb", .{});
+        // packdb for the main asset does not have a file extension
+        try raw_record.object.put(gpa, "assetUri", .{ .string = try json_arena.print(
+            "packdb:///{s}",
+            .{record_uri.id},
+        ) });
+    }
+    // Scrub out the thumbnail URI as otherwise we'd have to redo it (and it's not used in .resonitepackage)
+    try raw_record.object.put(gpa, "thumbnailUri", .null);
+
+    // Dump packed record
+    var record_writer_base: std.Io.Writer.Allocating = .init(gpa);
+    defer record_writer_base.deinit();
+    const record_writer = &record_writer_base.writer;
+    try std.json.Stringify.value(raw_record, .{
+        .escape_unicode = true,
+    }, record_writer);
+    {
+        const record_dupe = try gpa.dupe(u8, record_writer_base.written());
+        errdefer gpa.free(record_dupe);
+        try asset_map.putNoClobber(gpa, "R-Main.record", .{ .data = record_dupe });
+    }
+    log.debug("R-Main.record dump: [{s}]", .{record_writer_base.written()});
+
+    // TODO: Decompress .brson / .7zbson (the latter is important for stuff migrated from NeosVR)
+    // TODO: Debraindamage BSON back into JSON
+    // TODO: Modify URIs in JSON
+    // TODO: Braindamage JSON into BSON
+    // TODO: Compress .brson
+
+    // Pack it all into a Zip output file
+    log.info("Writing resonitepackage \"{s}\"", .{out_fname});
+    {
+        var out_file = try Io.Dir.cwd().createFile(io, out_fname, .{
+            .read = true,
+        });
+        errdefer Io.Dir.cwd().deleteFile(io, out_fname) catch {};
+        defer out_file.close(io);
+        var writer_buf: [1024 * 16]u8 = undefined;
+        var writer_obj = out_file.writer(io, &writer_buf);
+        const writer = &writer_obj.interface;
+        // Make sure the stream is seekable!
+        // We need to be able to patch things!
+        // (We could stream the output, but that makes it unstreamable for input.)
+        try writer_obj.seekTo(0);
+
+        // Main part
+        {
+            var iter = asset_map.iterator();
+            while (iter.next()) |kv| {
+                const entry = kv.value_ptr;
+                entry.offset = @intCast(writer_obj.logicalPos());
+                log.info("- {X:0>8}: entry \"{s}\" ({d} bytes)", .{ entry.offset.?, kv.key_ptr.*, entry.data.len });
+
+                //
+                // Local file header
+                //
+                // We assume PKUNZIP version 2.0 as a minimum, as we have subdirectories.
+                // .resonitepackage files are also probably noncompliant as they lack subdirectory entries, so we will continue this tradition of probable noncompliance.
+                try writer.writeInt(u32, 0x04034B50, .little); // "PK\x03\x04"
+                try writer.writeInt(u16, 20, .little); // Minimum Zip file version
+                try writer.writeInt(u16, 0, .little); // General purpose bit flag
+                try writer.writeInt(u16, 8, .little); // Compression method (it's always 8 when it's not 0)
+                try writer.writeInt(u16, 0, .little); // Last modified file time
+                try writer.writeInt(u16, 0, .little); // Last modified file date
+                try writer.writeInt(u32, std.hash.Crc32.hash(entry.data), .little); // CRC-32
+                const pos_compressed_size_1 = writer_obj.logicalPos();
+                try writer.writeInt(u32, 0, .little); // Compressed size - TO BE FILLED IN
+                try writer.writeInt(u32, @intCast(entry.data.len), .little); // Uncompressed size
+                try writer.writeInt(u16, @intCast(kv.key_ptr.*.len), .little); // File name length
+                try writer.writeInt(u16, 0, .little); // Extra field length
+                try writer.writeAll(kv.key_ptr.*); // File name
+
+                //
+                // Compressed data
+                //
+                const compressed_start = writer_obj.logicalPos();
+                {
+                    var compressor_buf: [std.compress.flate.max_window_len]u8 = undefined;
+                    var compressor: std.compress.flate.Compress = try .init(writer, &compressor_buf, .raw, .default);
+                    try compressor.writer.writeAll(entry.data);
+                    try compressor.finish();
+                }
+                const compressed_end = writer_obj.logicalPos();
+
+                //
+                // Go back and patch some values!
+                //
+                entry.compressed_size = @intCast(compressed_end - compressed_start);
+                const next_pos = writer_obj.logicalPos();
+                try writer_obj.seekTo(pos_compressed_size_1);
+                try writer.writeInt(u32, entry.compressed_size.?, .little);
+                try writer_obj.seekTo(next_pos);
+            }
+        }
+
+        // Central directory
+        const central_directory_start = writer_obj.logicalPos();
+        {
+            var iter = asset_map.iterator();
+            while (iter.next()) |kv| {
+                const entry = kv.value_ptr;
+                try writer.writeInt(u32, 0x02014B50, .little); // "PK\x01\x02"
+                try writer.writeInt(u16, 20 + (0 << 8), .little); // Zip file created by version
+                try writer.writeInt(u16, 20, .little); // Minimum Zip file version
+                try writer.writeInt(u16, 0, .little); // General purpose bit flag
+                try writer.writeInt(u16, 8, .little); // Compression method (it's always 8 when it's not 0)
+                try writer.writeInt(u16, 0, .little); // Last modified file time
+                try writer.writeInt(u16, 0, .little); // Last modified file date
+                try writer.writeInt(u32, std.hash.Crc32.hash(entry.data), .little); // CRC-32
+                try writer.writeInt(u32, entry.compressed_size.?, .little); // Compressed size
+                try writer.writeInt(u32, @intCast(entry.data.len), .little); // Uncompressed size
+                try writer.writeInt(u16, @intCast(kv.key_ptr.*.len), .little); // File name length
+                try writer.writeInt(u16, 0, .little); // Extra field length
+                try writer.writeInt(u16, 0, .little); // File comment length
+                try writer.writeInt(u16, 0, .little); // Disk number start
+                try writer.writeInt(u16, 0, .little); // Internal file attributes
+                try writer.writeInt(u32, 0, .little); // External file attributes
+                try writer.writeInt(u32, entry.offset.?, .little); // Relative offset of local header
+                try writer.writeAll(kv.key_ptr.*); // File name
+            }
+        }
+        const central_directory_end = writer_obj.logicalPos();
+        const central_directory_size: u32 = @intCast(central_directory_end - central_directory_start);
+        // End of central directory record
+        {
+            try writer.writeInt(u32, 0x06054B50, .little); // "PK\x05\x06"
+            try writer.writeInt(u16, 0, .little); // Disk number
+            try writer.writeInt(u16, 0, .little); // Which disk has the start of the central directory?
+            try writer.writeInt(u16, @intCast(asset_map.count()), .little); // Central directory entries on this disk
+            try writer.writeInt(u16, @intCast(asset_map.count()), .little); // Central directory entry count
+            try writer.writeInt(u32, central_directory_size, .little); // Central directory size
+            try writer.writeInt(u32, @intCast(central_directory_start), .little); // Central directory start offset
+            try writer.writeInt(u16, 0, .little); // File comment length
+        }
+
+        // Don't forget to flush!
+        try writer.flush();
+    }
 }
+
+const asset_entry_t = struct {
+    data: []u8,
+    offset: ?u32 = null,
+    compressed_size: ?u32 = null,
+};
