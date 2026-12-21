@@ -1,0 +1,3 @@
+[submodule "3rdparty/brotli"]
+	path = 3rdparty/brotli
+	url = https://github.com/google/brotli

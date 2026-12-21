@@ -10,15 +10,59 @@ pub fn build(b: *std.Build) void {
         .c_source_file = b.path("src/c_includes.h"),
         .target = target,
         .optimize = optimize,
-        .link_system_libs = switch (target.result.os.tag) {
-            .windows => &.{
-                // TODO!
-            },
-            else => &.{
-                .{ .name = "brotlicommon", .options = .{} },
-                .{ .name = "brotlidec", .options = .{} },
-                .{ .name = "brotlienc", .options = .{} },
-            },
+    });
+    c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c/include"));
+    c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c"));
+    c_libs.mod.addCSourceFiles(.{
+        .root = b.path("3rdparty/brotli/c/common"),
+        .files = &.{
+            "dictionary.c",
+            "transform.c",
+            "context.c",
+            "shared_dictionary.c",
+            "platform.c",
+            "constants.c",
+        },
+    });
+    c_libs.mod.addCSourceFiles(.{
+        .root = b.path("3rdparty/brotli/c/dec"),
+        .files = &.{
+            // decoder
+            "decode.c",
+            "huffman.c",
+            "bit_reader.c",
+            "prefix.c",
+            "dec_static_init.c",
+            "state.c",
+        },
+    });
+    c_libs.mod.addCSourceFiles(.{
+        .root = b.path("3rdparty/brotli/c/enc"),
+        .files = &.{
+            // encoder
+            "block_splitter.c",
+            "utf8_util.c",
+            "dictionary_hash.c",
+            "memory.c",
+            "cluster.c",
+            "compress_fragment_two_pass.c",
+            "encoder_dict.c",
+            "metablock.c",
+            "literal_cost.c",
+            "command.c",
+            "backward_references_hq.c",
+            "histogram.c",
+            "compress_fragment.c",
+            "encode.c",
+            "enc_static_init.c",
+            "compound_dictionary.c",
+            "static_dict.c",
+            "static_dict_lut.c",
+            "bit_cost.c",
+            "brotli_bit_stream.c",
+            "entropy_encode.c",
+            "fast_log.c",
+            "backward_references.c",
         },
     });
 
