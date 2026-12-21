@@ -56,6 +56,7 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     // Don't forget to flush!
     defer writer.flush() catch {};
 
+    try writer.print("rrb v" ++ rrb.VERSION_STRING ++ "\n", .{});
     try writer.print("{s}\n", .{KSK(.cli_usage)});
     try writer.print("  {s} --help\n", .{arg0});
     try writer.print("  {s}\n", .{arg0});

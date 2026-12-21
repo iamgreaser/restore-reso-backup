@@ -19,6 +19,8 @@ pub const KSKTAG = union(enum) {
     err_could_not_find_user_dir: void,
 };
 
+// Win32 API declarations.
+extern fn GetUserDefaultLangID() std.os.windows.LANGID;
 extern fn SetConsoleOutputCP(std.os.windows.UINT) std.os.windows.BOOL;
 
 pub fn init_locale(arena: std.mem.Allocator, init: std.process.Init) !void {
@@ -28,11 +30,21 @@ pub fn init_locale(arena: std.mem.Allocator, init: std.process.Init) !void {
     }
 
     switch (@import("builtin").target.os.tag) {
-        //.windows => {
-        //    // The Windows version.
-        //    // TODO!
-        //    current_locale = .en_GB;
-        //},
+        .windows => {
+            // The Windows version.
+            const langid = GetUserDefaultLangID();
+            log.debug("LANGID: 0x{X:0>4}", .{langid});
+            switch (langid) {
+                0x0411 => {
+                    // "Japanese", AKA ja_NZ (ごめんw)
+                    current_locale = .ja;
+                },
+                else => {
+                    // Defaulting to English, assumed to be British English
+                    current_locale = .en_GB;
+                },
+            }
+        },
 
         else => {
             // The not-Windows version.

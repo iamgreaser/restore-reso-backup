@@ -6,7 +6,7 @@ This will soon have a tool to take any [ResoniteAccountDownloader](https://githu
 
 - [x] Bourne shell prototype
   - This can't do everything and the end result is going to break, so I need some native tooling because BSON is so shitty that nobody who can code actually cares about it, so I don't have any command-line tools on hand.
-- [ ] v0.1: Native code CLI, written in Zig, with a Windows build.
+- [x] v0.1: Native code CLI, written in Zig, with a Windows build.
 - [ ] v1.0: The "real thing", will will be that as a single .exe with a GUI, and will probably be written with Zig (because LLMs are bad at C, and it's likely that one will break things if I go with C)
 
 I will do what I can to make sure this works nicely in Wine with the Linux version of Resonite.
