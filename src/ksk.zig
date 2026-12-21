@@ -19,21 +19,38 @@ pub const KSKTAG = union(enum) {
     err_could_not_find_user_dir: void,
 };
 
-pub fn init_locale(arena: std.mem.Allocator, init: std.process.Init) !void {
-    // TODO: The Windows version. This is the not-Windows version.
-    const lang = try init.minimal.environ.getAlloc(arena, "LANG");
-    log.debug("LANG: \"{s}\"", .{lang});
+extern fn SetConsoleOutputCP(std.os.windows.UINT) std.os.windows.BOOL;
 
-    // This is minimal, and only supports UTF-8.
-    if (std.mem.startsWith(u8, lang, "en")) {
-        // English, assumed to be British English
-        current_locale = .en_GB;
-    } else if (std.mem.startsWith(u8, lang, "ja")) {
-        // "Japanese", AKA ja_NZ (ごめんw)
-        current_locale = .ja;
-    } else {
-        log.warn("Locale not detected from \"{s}\", defaulting to en_GB (English)", .{lang});
-        current_locale = .en_GB;
+pub fn init_locale(arena: std.mem.Allocator, init: std.process.Init) !void {
+    if (@import("builtin").target.os.tag == .windows) {
+        // Force console output to UTF-8.
+        _ = SetConsoleOutputCP(65001);
+    }
+
+    switch (@import("builtin").target.os.tag) {
+        //.windows => {
+        //    // The Windows version.
+        //    // TODO!
+        //    current_locale = .en_GB;
+        //},
+
+        else => {
+            // The not-Windows version.
+            const lang = try init.minimal.environ.getAlloc(arena, "LANG");
+            log.debug("LANG: \"{s}\"", .{lang});
+
+            // This is minimal, and only supports UTF-8.
+            if (std.mem.startsWith(u8, lang, "en")) {
+                // English, assumed to be British English
+                current_locale = .en_GB;
+            } else if (std.mem.startsWith(u8, lang, "ja")) {
+                // "Japanese", AKA ja_NZ (ごめんw)
+                current_locale = .ja;
+            } else {
+                log.warn("Locale not detected from \"{s}\", defaulting to en_GB (English)", .{lang});
+                current_locale = .en_GB;
+            }
+        },
     }
 }
 
