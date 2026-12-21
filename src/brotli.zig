@@ -37,50 +37,65 @@ pub fn compress(gpa: std.mem.Allocator, reader: *Io.Reader, writer: *Io.Writer) 
         return error.CompressFailed;
     };
     defer C.BrotliEncoderDestroyInstance(encoder);
+    log.debug("start", .{});
     var total_out: usize = 0;
 
     // The compression stream API is weird.
     // TODO: Make sense of this, I'm just forcing it
     var out_buf: [16384]u8 = undefined;
+    var available_in: usize = 0;
+    var next_in: [*c]const u8 = null;
     each_encode: while (true) {
         const in_slice = try reader.peekGreedy(0);
-        var available_in: usize = in_slice.len;
-        var next_in: [*c]const u8 = in_slice.ptr;
+        if (in_slice.len == 0) break :each_encode;
+        available_in = in_slice.len;
+        next_in = in_slice.ptr;
+        log.debug("process {d}", .{available_in});
         var available_out: usize = out_buf.len;
         var next_out: [*c]u8 = &out_buf[0];
-        const done1 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_PROCESS, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
-            C.BROTLI_DECODER_RESULT_SUCCESS => true,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+        switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_PROCESS, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_FALSE => return error.CompressBrotliError,
+            C.BROTLI_TRUE => {},
             else => unreachable,
-        };
+        }
         try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
-        if (!done1) continue :each_encode;
-        const done2 = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
-            C.BROTLI_DECODER_RESULT_SUCCESS => true,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+        reader.toss(in_slice.len - available_in);
+        while (available_in != 0 or C.BrotliEncoderHasMoreOutput(encoder) != C.BROTLI_FALSE) {
+            log.debug("flush {d}", .{available_in});
+            available_out = out_buf.len;
+            next_out = &out_buf[0];
+            switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+                C.BROTLI_FALSE => return error.CompressBrotliError,
+                C.BROTLI_TRUE => {},
+                else => unreachable,
+            }
+            try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
+        }
+    }
+    while (available_in != 0 or C.BrotliEncoderHasMoreOutput(encoder) != C.BROTLI_FALSE) {
+        log.debug("flush {d}", .{available_in});
+        var available_out: usize = out_buf.len;
+        var next_out: [*c]u8 = &out_buf[0];
+        switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FLUSH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_FALSE => return error.CompressBrotliError,
+            C.BROTLI_TRUE => {},
             else => unreachable,
-        };
+        }
         try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
-        if (done2) break :each_encode;
     }
     each_finish: while (true) {
-        var available_in: usize = 0;
-        var next_in: [*c]const u8 = null;
+        log.debug("finish {d}", .{available_in});
         var available_out: usize = out_buf.len;
         var next_out: [*c]u8 = &out_buf[0];
-        const done = switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FINISH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
-            C.BROTLI_DECODER_RESULT_ERROR => return error.CompressBrotliError,
-            C.BROTLI_DECODER_RESULT_SUCCESS => true,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT => return error.CompressBrotliEndOfInputStream,
-            C.BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT => false,
+        switch (C.BrotliEncoderCompressStream(encoder, C.BROTLI_OPERATION_FINISH, &available_in, &next_in, &available_out, &next_out, &total_out)) {
+            C.BROTLI_FALSE => return error.CompressBrotliError,
+            C.BROTLI_TRUE => {},
             else => unreachable,
-        };
+        }
         try writer.writeAll(out_buf[0 .. out_buf.len - available_out]);
-        if (done) break :each_finish;
+        if (available_in == 0 and C.BrotliEncoderHasMoreOutput(encoder) == C.BROTLI_FALSE) {
+            break :each_finish;
+        }
     }
 }
 
