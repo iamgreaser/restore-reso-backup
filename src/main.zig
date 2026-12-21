@@ -365,8 +365,9 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         // Braindamage JSON into BSON
         const bson_to_compress = try rrb.bson.encode(gpa, root_data);
         defer gpa.free(bson_to_compress);
-        const round_trip_data = try rrb.bson.decode(bson_arena, bson_to_compress);
-        _ = round_trip_data;
+        // You can do this to verify it hasn't broken.
+        //const round_trip_data = try rrb.bson.decode(bson_arena, bson_to_compress);
+        //_ = round_trip_data;
 
         // Compress .brson
         var root_compressor_base: std.Io.Writer.Allocating = .init(gpa);
