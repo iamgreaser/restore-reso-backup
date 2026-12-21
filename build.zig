@@ -11,6 +11,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    c_libs.addIncludePath(b.path("3rdparty/brotli/c/include"));
     c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c/include"));
     c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c"));
     c_libs.mod.addCSourceFiles(.{
