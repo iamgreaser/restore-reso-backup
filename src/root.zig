@@ -111,6 +111,19 @@ test record_uri_t {
         try std.testing.expectEqualStrings("7zbson", record_uri.format orelse "(null)");
     }
 
+    // Example of a .7zbson neosdb, as per NeosVR.
+    {
+        const record_uri = try record_uri_t.decode(
+            "neosdb:///122222222222222222222222222222222222222222222222222222222222222f.7zbson",
+        );
+        try std.testing.expectEqualStrings("neosdb", record_uri.scheme);
+        try std.testing.expect(record_uri.user == null);
+        try std.testing.expectEqualStrings("122222222222222222222222222222222222222222222222222222222222222f", record_uri.id);
+        try std.testing.expectEqualStrings("7zbson", record_uri.format orelse "(null)");
+    }
+
+    // NOTE: I don't have examples of the NeosVR equivalent of a `resrec` right now!
+
     // Concrete example of an important resrec owned by a user, specifically the "Creator Jam Public" folder.
     {
         const record_uri = try record_uri_t.decode(

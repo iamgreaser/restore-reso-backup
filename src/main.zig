@@ -283,22 +283,48 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
 
     // Decompress .brson / .7zbson (the latter is important for stuff migrated from NeosVR)
     {
-        var root_writer_base: std.Io.Writer.Allocating = .init(gpa);
-        defer root_writer_base.deinit();
-        const root_writer = &root_writer_base.writer;
         const root_input_ptr = asset_map.getPtr(try json_arena.print("Assets/{s}", .{record_uri.id})) orelse unreachable;
-        if (std.mem.startsWith(u8, root_input_ptr.data, "FrDT\x00\x00\x00\x00\x03")) {
-            // .brson
-            var reader = Io.Reader.fixed(root_input_ptr.data[9..]);
-            try rrb.brotli.decompress(gpa, &reader, root_writer);
-            try root_writer.flush();
-            log.debug("Decompressed root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
-        } else {
-            // TODO: Detect .7zbson LZMA!
-            // TODO: Remember how that works! I think it was LZMA1? I do remember it injecting bytes into the header for some truly cursed reason... I believe it was a 5-byte header and then that gets interrupted by an 8-byte length?
-            log.err("unhandled root object file", .{});
-            return error.DecompressUnknownFile;
-        }
+        const decompressed_root = result: {
+            if (std.mem.startsWith(u8, root_input_ptr.data, "FrDT\x00\x00\x00\x00\x03")) {
+                // .brson
+                var root_writer_base: std.Io.Writer.Allocating = .init(gpa);
+                defer root_writer_base.deinit();
+                const root_writer = &root_writer_base.writer;
+                var reader = Io.Reader.fixed(root_input_ptr.data[9..]);
+                try rrb.brotli.decompress(gpa, &reader, root_writer);
+                try root_writer.flush();
+                log.debug("Decompressed root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
+                break :result try root_writer_base.toOwnedSlice();
+                //
+                //
+            } else if (std.mem.startsWith(u8, root_input_ptr.data, "\x5D\x00\x00\x20\x00") and root_input_ptr.data.len >= 13 + 8) {
+                // .7zbson LZMA1 with a stupid 8-byte compressed length injected after the 13-byte header
+                // WARNING: This assumes that NeosVR always used a 2 MB dictionary and the default lc,lp,lb values!
+                // De-Froox the header
+                std.mem.rotate(u8, root_input_ptr.data[0 .. 13 + 8], 13);
+                // Decompress LZMA
+                var reader = Io.Reader.fixed(root_input_ptr.data[8..]);
+                var root_writer_base: std.Io.Writer.Allocating = .init(gpa);
+                defer root_writer_base.deinit();
+                const root_writer = &root_writer_base.writer;
+                var decompressor = decompressor: {
+                    const out_buf = try gpa.alloc(u8, 16 * 1024);
+                    errdefer gpa.free(out_buf);
+                    break :decompressor try std.compress.lzma.Decompress.initOptions(&reader, gpa, out_buf, .{}, 0xFFFFFFFE); // Hard-limiting to (2^32)-2
+                };
+                defer decompressor.deinit();
+                _ = try decompressor.reader.streamRemaining(root_writer);
+                try root_writer.flush();
+                log.debug("Decompressed Frooxed LZMA1 root {d} bytes -> {d} bytes", .{ root_input_ptr.data.len, root_writer_base.written().len });
+                break :result try root_writer_base.toOwnedSlice();
+                //
+                //
+            } else {
+                log.err("unhandled root object file", .{});
+                return error.DecompressUnknownFile;
+            }
+        };
+        defer gpa.free(decompressed_root);
 
         // Prepare an arena for the BSON data
         var bson_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -306,16 +332,16 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         const bson_arena = bson_arena_base.allocator();
 
         // Debraindamage BSON into JSON
-        const root_data = try rrb.bson.decode(bson_arena, root_writer_base.written());
+        const root_data = try rrb.bson.decode(bson_arena, decompressed_root);
 
         // Modify URIs in JSON
         for (root_data.object.get("Assets").?.array.items) |*it| {
             if (it.object.get("Data").?.object.getPtr("URL")) |uri| {
                 const old = uri.object.get("Data").?.string;
                 log.debug("Item URI \"{s}\"", .{old});
-                if (std.mem.startsWith(u8, old, "@resdb:///")) {
+                const old_uri = try record_uri_t.decode(old[1..]);
+                if (std.mem.eql(u8, old_uri.scheme, "resdb") or std.mem.eql(u8, old_uri.scheme, "neosdb")) {
                     // We need a packdb URL
-                    const old_uri = try record_uri_t.decode(old[1..]);
                     var new_buf: [1024]u8 = undefined;
                     const new = try std.mem.print(&new_buf, "@packdb:///{s}", .{old_uri.id});
                     log.debug("Changing URI to \"{s}\"", .{new});
