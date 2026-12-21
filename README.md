@@ -2,38 +2,41 @@
 
 This will soon have a tool to take any [ResoniteAccountDownloader](https://github.com/Yellow-Dog-Man/ResoniteAccountDownloader) backup and convert it to a resonitepackage, so that it can be re-imported at will.
 
-## Roadmap
+## Usage
 
-- [x] Bourne shell prototype
-  - This can't do everything and the end result is going to break, so I need some native tooling because BSON is so shitty that nobody who can code actually cares about it, so I don't have any command-line tools on hand.
-- [x] v0.1: Native code CLI, written in Zig, with a Windows build.
-- [ ] v1.0: The "real thing", will will be that as a single .exe with a GUI, and will probably be written with Zig (because LLMs are bad at C, and it's likely that one will break things if I go with C)
+This is a command line interface (CLI) tool. Point it to the base directory of a ResoniteAccountDownloader backup, and then you can get a list of all the items in your inventory.
 
-I will do what I can to make sure this works nicely in Wine with the Linux version of Resonite.
-But I'll also provide a portable CLI version.
+A ResoniteAccountDownloader base directory has at least the following:
 
-I will eventually track down someone who can do a Korean localisation.
+- `Assets/`
+- `U-your-user-id-goes-here/`
 
-### Native CLI
+WARNING: This can only restore items from your inventory! It cannot restore worlds yet! World orbs are not worlds!
 
-Titled `rrb` ("Restore Resonite Backup")
+```
+  rrb --help
+  rrb
+    Show this help information.
+  rrb path/to/backup/dir/ list
+    Reads the account backup and lists everything in your inventory.
+  rrb path/to/backup/dir/ pack R-item-id output.resonitepackage
+    Reads an item from your inventory, and saves it as a *.resonitepackage.
+```
 
-Subtools:
+## Building
 
-- [x] `rrb` - Same as `rrb --help`.
-- [x] `rrb --help` - Show help.
-- [x] `rrb path/to/backup/directory list` - Lists all items that can be recovered, based on where they are in the inventory directory tree.
-- [x] `rrb path/to/backup/directory pack R-item-id path/to/output-package.resonitepackage` - Packs an item into a resonitepackage.
+You will need Zig 0.17.1. You may be able to get it from here: https://ziglang.org/download/
 
-### The "real thing" (Win32 native GUI)
+If you are using Git, don't forget to also get the submodules!
 
-Same title, but if you're building for Windows, there's a good chance you only know how to use a GUI.
+## Licence
 
-- `rrb` - Spawn GUI (this differs from the CLI).
-- `rrb path/to/backup/directory` - Spawn GUI and open the provided backup directory.
-- The rest: As per the CLI.
+The main source code of restore-reso-backup (rrb) is released under the Zero-Clause BSD (0BSD) licence. However, it does depend on software released under more restrictive licences:
 
-I will be making use of comctl32 here. Yep, this is going to be a raw native Win32 GUI.
+- libbrotli (MIT)
+- Zig 0.17.1 `std` module (MIT)
+
+See LICENCE.md for the actual licence texts.
 
 ## AI disclosure
 
