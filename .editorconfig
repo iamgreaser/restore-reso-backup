@@ -17,3 +17,11 @@ indent_size = 2
 [*.tcl]
 indent_style = space
 indent_size = 2
+
+[Makefile]
+indent_style = tab
+indent_size = 8
+
+[*.mak]
+indent_style = tab
+indent_size = 8

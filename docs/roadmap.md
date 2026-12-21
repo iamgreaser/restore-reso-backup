@@ -21,12 +21,11 @@ Subtools for v0.1:
 
 Stuff to work on for v0.2:
 
-- [ ] Unbork licensing and documentation
+- [x] Unbork licensing and documentation
 - [ ] Detect basic corrupted backups with the `list` command
-- [ ] Make proper source code package (.tar.gz)
-- [ ] Embed source code package into binary builds
-  - `rrb --extract-source`
-- [ ] Make amd64 Windows binary
+- [x] Make amd64 Windows binary
+- [x] Make amd64 Linux static binary
+- [x] Package it all up
 
 ## The "real thing" (Win32 native GUI)
 
