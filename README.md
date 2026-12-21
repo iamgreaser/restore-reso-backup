@@ -29,6 +29,14 @@ You will need Zig 0.17.1. You may be able to get it from here: https://ziglang.o
 
 If you are using Git, don't forget to also get the submodules!
 
+Run the following:
+
+    zig build
+
+and you should end up with something runnable in `zig-out/bin/` , likely `zig-out/bin/rrb.exe` for Windows or `zig-out/bin/rrb` for not-Windows.
+
+Don't worry too much about the Makefile. That's for building your own distributable package. That should be run on a typical Linux setup with Info-ZIP installed.
+
 ## Licence
 
 The main source code of restore-reso-backup (rrb) is released under the Zero-Clause BSD (0BSD) licence. However, it does depend on software released under more restrictive licences:

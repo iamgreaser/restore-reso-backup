@@ -68,6 +68,7 @@ ARCHIVE_FILES::= \
 	$(DISTDIR)rrb-linux-amd64 \
 	$(DISTDIR)rrb.exe \
 	\
+	$(DISTDIR)Makefile \
 	$(DISTDIR)README.md \
 	$(patsubst %,$(DISTDIR)%,$(wildcard docs/*.md)) \
 	\
@@ -83,6 +84,8 @@ $(DISTDIR)rrb-linux-amd64: zig-out/build/x86_64-linux-musl/bin/rrb | $(DISTDIR)
 $(DISTDIR)rrb.exe: zig-out/build/x86_64-windows-gnu/bin/rrb.exe | $(DISTDIR)
 	$(INSTALL) -D -m0755 $< $@
 
+$(DISTDIR)Makefile: Makefile | $(DISTDIR)
+	$(INSTALL) -D -m0644 $< $@
 $(DISTDIR)%.md: %.md | $(DISTDIR)
 	$(INSTALL) -D -m0644 $< $@
 $(DISTDIR)docs/%.md: docs/%.md | $(DISTDIR)
