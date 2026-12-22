@@ -16,6 +16,7 @@ pub const KSKTAG = union(enum) {
     cli_usage_pack: void,
     cli_usage_hint: struct { buf: *[1024]u8, arg0: []const u8 },
     cli_err_invalid_args: void,
+    corrupt_asset_count: void,
     err_asset_corrupted: struct { buf: *[1024]u8, hash: []const u8 },
     err_could_not_find_assets_dir: void,
     err_could_not_find_user_dir: void,
@@ -101,6 +102,10 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
         .cli_err_invalid_args => switch (locale) {
             .ja => "そのコマンドラインの入力わからん",
             else => "Invalid command line arguments",
+        },
+        .corrupt_asset_count => switch (locale) {
+            .ja => "ゴミなアセット数",
+            else => "Number of corrupt assets",
         },
         .err_asset_corrupted => |d| switch (locale) {
             .ja => std.mem.printSentinel(d.buf, "「{s}」っていうアセットはゴミですよ！", .{d.hash}, 0) catch unreachable,

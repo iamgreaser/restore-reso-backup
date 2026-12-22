@@ -241,6 +241,8 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
             record.assetUri,
         });
     }
+
+    try stdout.print("{s}: {d}\n", .{ KSK(.corrupt_asset_count), corrupt_assets.count() });
 }
 
 // Watch out! Here comes the copy-paste!
