@@ -22,7 +22,7 @@ ResoniteAccountDownloader のベースディレクトリには、少なくとも
   rrb path/to/backup/dir/ list
     アカウントバックアップを読み込んでインベントリに全部を見せる。
   rrb path/to/backup/dir/ pack R-item-id output.resonitepackage
-    インベントリから読み込んで*.resonitepackageに保存する。  Reads an item from your inventory, and saves it as a *.resonitepackage.
+    インベントリから読み込んで*.resonitepackageに保存する。
 ```
 
 ## ビルド
