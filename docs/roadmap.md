@@ -26,6 +26,7 @@ Stuff to work on for v0.2:
 - [x] Make amd64 Windows binary
 - [x] Make amd64 Linux static binary
 - [x] Package it all up
+- [x] Translate README.md into Japanese
 
 ## The "real thing" (Win32 native GUI)
 
