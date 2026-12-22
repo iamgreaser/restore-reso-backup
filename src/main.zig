@@ -77,13 +77,21 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
     // - The first thing starting with "U-"
     var base = try Io.Dir.cwd().openDir(io, base_dir, .{ .iterate = true });
     defer base.close(io);
+    var opt_result_assets: ?Io.Dir = null;
+    defer if (opt_result_assets) |d| d.close(io);
     var opt_result_user_records: ?Io.Dir = null;
     defer if (opt_result_user_records) |d| d.close(io);
     {
         var iter = base.iterate();
         while (try iter.next(io)) |entry| {
             if (entry.kind == .directory) {
-                if (std.mem.startsWith(u8, entry.name, "U-")) {
+                if (std.mem.eql(u8, entry.name, "Assets")) {
+                    if (opt_result_assets == null) {
+                        opt_result_assets = base.openDir(io, entry.name, .{
+                            .iterate = true,
+                        }) catch null;
+                    }
+                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
                     if (opt_result_user_records == null) user_dir: {
                         var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
                         defer user_dir.close(io);
@@ -93,10 +101,37 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
             }
         }
     }
+    const assets = &(opt_result_assets orelse {
+        log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
+        return error.FileNotFound;
+    });
     const user = &(opt_result_user_records orelse {
         log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
         return error.FileNotFound;
     });
+
+    // Set up a dictionary of asset lengths
+    var asset_arena_base = std.heap.ArenaAllocator.init(gpa);
+    defer asset_arena_base.deinit();
+    const asset_arena = asset_arena_base.allocator();
+    var asset_length_map: std.StringArrayHashMapUnmanaged(u64) = .empty;
+    var corrupt_assets: std.StringArrayHashMapUnmanaged(void) = .empty;
+
+    // Load all asset lengths
+    {
+        var iter = assets.iterate();
+        each_entry: while (iter.next(io) catch |e| entry: {
+            log.err("error iterating an unknown asset: {}", .{e});
+            break :entry null;
+        }) |entry| {
+            const stat = assets.statFile(io, entry.name, .{}) catch |e| {
+                log.err("error reading asset \"{s}\": {}", .{ entry.name, e });
+                continue :each_entry;
+            };
+            //log.debug("stat: {s} {d}", .{ entry.name, stat.size });
+            try asset_length_map.put(asset_arena, try asset_arena.dupe(u8, entry.name), stat.size);
+        }
+    }
 
     // Prepare an arena for all the JSON data
     var json_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -123,6 +158,22 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
                 log.err("{s}: could not parse record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
+
+            // Check for corruption
+            if (record.assetManifest) |asset_list| {
+                for (asset_list) |asset| {
+                    if (asset.bytes != (asset_length_map.get(asset.hash) orelse (asset.bytes ^ 1))) {
+                        if (corrupt_assets.get(asset.hash) == null) {
+                            var buf: [1024]u8 = undefined;
+                            log.err("{s}", .{KSK(.{ .err_asset_corrupted = .{
+                                .buf = &buf,
+                                .hash = asset.hash,
+                            } })});
+                            try corrupt_assets.put(asset_arena, try asset_arena.dupe(u8, asset.hash), {});
+                        }
+                    }
+                }
+            }
 
             // Stuff in the "Workspaces\" subdirectory needs to be skipped until I can make sense of this kludge.
             // Or is it the "Workspaces/" subdirectory?
@@ -171,7 +222,24 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
 
     // Print record list
     for (record_list.items) |*record| {
-        try stdout.print("- \"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{ record.id, record.path, record.creationTime, record.name, record.recordType, record.assetUri });
+        var is_corrupted: bool = false;
+        if (record.assetManifest) |asset_list| {
+            each_asset: for (asset_list) |asset| {
+                if (corrupt_assets.get(asset.hash) != null) {
+                    is_corrupted = true;
+                    break :each_asset;
+                }
+            }
+        }
+        try stdout.print("- {s}\"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{
+            if (is_corrupted) KSK(.asset_is_corrupted_prefix) else "",
+            record.id,
+            record.path,
+            record.creationTime,
+            record.name,
+            record.recordType,
+            record.assetUri,
+        });
     }
 }
 

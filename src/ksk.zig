@@ -9,12 +9,14 @@ pub var current_locale: locale_t = .en_GB;
 const SEP = std.fs.path.sep_str;
 
 pub const KSKTAG = union(enum) {
+    asset_is_corrupted_prefix: void,
     cli_usage: void,
     cli_usage_show_this_help: void,
     cli_usage_list: void,
     cli_usage_pack: void,
     cli_usage_hint: struct { buf: *[1024]u8, arg0: []const u8 },
     cli_err_invalid_args: void,
+    err_asset_corrupted: struct { buf: *[1024]u8, hash: []const u8 },
     err_could_not_find_assets_dir: void,
     err_could_not_find_user_dir: void,
 };
@@ -72,6 +74,10 @@ pub fn KSK(tag: KSKTAG) []const u8 {
 
 pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
     return switch (tag) {
+        .asset_is_corrupted_prefix => switch (locale) {
+            .ja => "[使われないゴミなアセット] ",
+            else => "[CORRUPTED ASSETS] ",
+        },
         .cli_usage => switch (locale) {
             .ja => "使用:",
             else => "Usage:",
@@ -95,6 +101,10 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
         .cli_err_invalid_args => switch (locale) {
             .ja => "そのコマンドラインの入力わからん",
             else => "Invalid command line arguments",
+        },
+        .err_asset_corrupted => |d| switch (locale) {
+            .ja => std.mem.printSentinel(d.buf, "「{s}」っていうアセットはゴミですよ！", .{d.hash}, 0) catch unreachable,
+            else => std.mem.printSentinel(d.buf, "Asset \"{s}\" is corrupted!", .{d.hash}, 0) catch unreachable,
         },
         .err_could_not_find_assets_dir => switch (locale) {
             .ja => "「Assets」ディレクトリを見つけれなかった",
