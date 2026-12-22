@@ -70,6 +70,7 @@ ARCHIVE_FILES::= \
 	\
 	$(DISTDIR)Makefile \
 	$(DISTDIR)README.md \
+	$(patsubst %,$(DISTDIR)%,$(wildcard README.*.md)) \
 	$(patsubst %,$(DISTDIR)%,$(wildcard docs/*.md)) \
 	\
 	$(patsubst %,$(DISTDIR)%,$(SOURCES)) \
