@@ -106,10 +106,10 @@ $(DISTDIR)3rdparty/brotli/LICENSE: 3rdparty/brotli/LICENSE | $(DISTDIR)
 #
 
 zig-out/build/x86_64-linux-musl/bin/rrb: build.zig $(SOURCES) | zig-out/build/
-	$(ZIG) build -Dtarget=x86_64-linux-musl -Doptimize=small --prefix zig-out/build/x86_64-linux-musl
+	$(ZIG) build -Dtarget=x86_64-linux-musl -Doptimize=small -Dcpu=x86_64 --prefix zig-out/build/x86_64-linux-musl
 
 zig-out/build/x86_64-windows-gnu/bin/rrb.exe: build.zig $(SOURCES) | zig-out/build/
-	$(ZIG) build -Dtarget=x86_64-windows-gnu -Doptimize=small --prefix zig-out/build/x86_64-windows-gnu
+	$(ZIG) build -Dtarget=x86_64-windows-gnu -Doptimize=small -Dcpu=x86_64 --prefix zig-out/build/x86_64-windows-gnu
 
 #
 # And now we can define our other target.
