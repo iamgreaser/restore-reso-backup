@@ -35,7 +35,7 @@ Run the following:
 
 and you should end up with something runnable in `zig-out/bin/` , likely `zig-out/bin/rrb.exe` for Windows or `zig-out/bin/rrb` for not-Windows.
 
-Don't worry too much about the Makefile. That's for building your own distributable package. That should be run on a typical Linux setup with Info-ZIP installed.
+Don't worry too much about `Makefile.packaging`. That's for building your own distributable package. That should be run on a typical Linux setup with Info-ZIP installed.
 
 ## Licence
 
