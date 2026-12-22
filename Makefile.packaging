@@ -7,7 +7,7 @@
 # Package setup.
 #
 PKG_NAME_SHORT::=rrb
-PKG_VERSION::=0.1.0+dev
+PKG_VERSION::=0.2
 
 PKG_NAME_FULL::=$(PKG_NAME_SHORT)-v$(PKG_VERSION)
 DISTDIR_PREFIX::=zig-out/dist/
