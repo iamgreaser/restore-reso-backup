@@ -1,5 +1,5 @@
 //! By convention, root.zig is the root source file when making a package.
-pub const VERSION_STRING = "0.2";
+pub const VERSION_STRING = "0.2+dev";
 
 const std = @import("std");
 const log = std.log.scoped(.rrb_lib);
