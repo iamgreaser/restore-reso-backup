@@ -36,12 +36,14 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     // Win32 SDK: "An application must not register a window class for a window using a system brush."
     // That's probably legal now, but still wrong. So let's do it right instead.
     bg_brush = C.CreateSolidBrush(C.GetSysColor(C.COLOR_BTNFACE)) orelse return show_error(error.StartupFailed, "Could not create background brush", .{});
-    defer _ = C.DeleteObject(bg_brush);
-
-    main_cls_spec.hInstance = win32_instance;
-    main_cls_spec.hbrBackground = bg_brush;
-    if (C.RegisterClassW(&main_cls_spec) == 0) {
-        return show_error(error.StartupFailed, "Could not register window class", .{});
+    {
+        // If you can register a class successfully, then DO NOT DELETE THE BRUSH! The brush will be deleted when the class is properly deleted.
+        errdefer _ = C.DeleteObject(bg_brush);
+        main_cls_spec.hInstance = win32_instance;
+        main_cls_spec.hbrBackground = bg_brush;
+        if (C.RegisterClassW(&main_cls_spec) == 0) {
+            return show_error(error.StartupFailed, "Could not register window class", .{});
+        }
     }
     defer _ = C.UnregisterClassW(main_cls_spec.lpszClassName, main_cls_spec.hInstance);
 
