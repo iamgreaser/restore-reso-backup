@@ -7,6 +7,9 @@ const KSK = rrb.KSK;
 const record_t = rrb.record_t;
 const record_uri_t = rrb.record_uri_t;
 
+const is_win32_gui = (@import("builtin").target.os.tag == .windows);
+const win32_gui = if (is_win32_gui) @import("win32_gui.zig") else struct {};
+
 const C = @import("C");
 
 const SEP = std.fs.path.sep_str;
@@ -30,12 +33,18 @@ pub fn main(init: std.process.Init) !u8 {
     const stdout_writer = &stdout_writer_obj.interface;
     if (args.len == 1) {
         // `rrb`
-        try show_cli_help(stdout_writer, args[0]);
-        return 2;
+        if (is_win32_gui) {
+            return try win32_gui.run_gui(init, null);
+        } else {
+            try show_cli_help(stdout_writer, args[0]);
+            return 2;
+        }
     } else if (args.len == 2 and std.mem.eql(u8, args[1], "--help")) {
         // `rrb --help`
         try show_cli_help(stdout_writer, args[0]);
         return 2;
+    } else if (is_win32_gui and args.len == 2) {
+        return try win32_gui.run_gui(init, args[1]);
     } else if (args.len == 3 and std.mem.eql(u8, args[2], "list")) {
         // `rrb path/to/backup/dir/ list`
         try list_records(gpa, io, stdout_writer, args[1]);
@@ -59,8 +68,14 @@ fn show_cli_help(writer: *Io.Writer, arg0: []const u8) !void {
     try writer.print("rrb v" ++ rrb.VERSION_STRING ++ "\n", .{});
     try writer.print("{s}\n", .{KSK(.cli_usage)});
     try writer.print("  {s} --help\n", .{arg0});
-    try writer.print("  {s}\n", .{arg0});
+    if (!is_win32_gui) try writer.print("  {s}\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_show_this_help)});
+    if (is_win32_gui) {
+        try writer.print("  {s}\n", .{arg0});
+        try writer.print("    {s}\n", .{KSK(.gui_usage_run_gui)});
+        try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ "\n", .{arg0});
+        try writer.print("    {s}\n", .{KSK(.gui_usage_run_gui_with_dir)});
+    }
     try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " list\n", .{arg0});
     try writer.print("    {s}\n", .{KSK(.cli_usage_list)});
     try writer.print("  {s} path" ++ SEP ++ "to" ++ SEP ++ "backup" ++ SEP ++ "dir" ++ SEP ++ " pack R-item-id output.resonitepackage\n", .{arg0});

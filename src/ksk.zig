@@ -20,6 +20,8 @@ pub const KSKTAG = union(enum) {
     err_asset_corrupted: struct { buf: *[1024]u8, hash: []const u8 },
     err_could_not_find_assets_dir: void,
     err_could_not_find_user_dir: void,
+    gui_usage_run_gui: void,
+    gui_usage_run_gui_with_dir: void,
 };
 
 // Win32 API declarations.
@@ -118,6 +120,14 @@ pub fn KSK_for_locale(locale: locale_t, tag: KSKTAG) [:0]const u8 {
         .err_could_not_find_user_dir => switch (locale) {
             .ja => "ユーザーの「U-*" ++ SEP ++ "Records」ディレクトリを見つけれなかった",
             else => "Could not find a \"U-*" ++ SEP ++ "Records\" subdirectory for the user",
+        },
+        .gui_usage_run_gui => switch (locale) {
+            .ja => "restore-reso-backupのGUIを開く。",
+            else => "Runs the restore-reso-backup GUI.",
+        },
+        .gui_usage_run_gui_with_dir => switch (locale) {
+            .ja => "restore-reso-backupのGUIを開いてアカウントバックアップを読み込む。",
+            else => "Runs the restore-reso-backup GUI and loads the given account backup.",
         },
     };
 }

@@ -11,6 +11,10 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    if (target.result.os.tag == .windows) {
+        c_libs.defineCMacro("USE_WINDOWS_H", null);
+        c_libs.mod.linkSystemLibrary("gdi32", .{});
+    }
     c_libs.addIncludePath(b.path("3rdparty/brotli/c/include"));
     c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c/include"));
     c_libs.mod.addIncludePath(b.path("3rdparty/brotli/c"));
@@ -100,9 +104,18 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
 
-    const beep_when_done = b.step("all-beep", "Do everything and beep when done (needs SoX `play` command)");
-    const beep_when_done_cmd = b.addSystemCommand(&.{ "play", "-q", "-n", "-c1", "-r44100", "synth", "sin", "1000", "0.1", "trim", "0", "0.1", "gain", "-6" });
-    beep_when_done.dependOn(&beep_when_done_cmd.step);
-    beep_when_done_cmd.step.dependOn(test_step);
-    beep_when_done_cmd.step.dependOn(b.default_step);
+    {
+        const beep_when_done = b.step("all-beep", "Do everything and beep when done (needs SoX `play` command)");
+        const beep_when_done_cmd = b.addSystemCommand(&.{ "play", "-q", "-n", "-c1", "-r44100", "synth", "sin", "1000", "0.1", "trim", "0", "0.1", "gain", "-6" });
+        beep_when_done.dependOn(&beep_when_done_cmd.step);
+        beep_when_done_cmd.step.dependOn(test_step);
+        beep_when_done_cmd.step.dependOn(b.default_step);
+    }
+
+    {
+        const beep_when_done = b.step("build-beep", "Build (no tests) and beep when done (needs SoX `play` command)");
+        const beep_when_done_cmd = b.addSystemCommand(&.{ "play", "-q", "-n", "-c1", "-r44100", "synth", "sin", "1000", "0.1", "trim", "0", "0.1", "gain", "-6" });
+        beep_when_done.dependOn(&beep_when_done_cmd.step);
+        beep_when_done_cmd.step.dependOn(b.default_step);
+    }
 }
