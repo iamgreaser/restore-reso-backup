@@ -37,8 +37,88 @@ pub const decl_options_t = struct {
         _pad15: u17 = 0,
     };
 
+    // From the mingw-w64 winuser.h header:
+    // Aliases:
+    //#define WS_TILED WS_OVERLAPPED
+    //#define WS_ICONIC WS_MINIMIZE
+    //#define WS_SIZEBOX WS_THICKFRAME
+    //#define WS_CHILDWINDOW (WS_CHILD)
+    // And shortcuts:
+    //#define WS_TILEDWINDOW WS_OVERLAPPEDWINDOW
+    //#define WS_OVERLAPPEDWINDOW (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+    //#define WS_POPUPWINDOW (WS_POPUP | WS_BORDER | WS_SYSMENU)
+    pub const wnd_style_t = packed struct(C.DWORD) {
+        _pad0: u16 = 0,
+        // This meaning changes depending on if this is a child window or a "proper" window.
+        split0: packed union(u2) {
+            child: packed struct(u2) {
+                tabstop: bool = false,
+                group: bool = false,
+            },
+            window: packed struct(u2) {
+                maximizebox: bool = false,
+                minimizebox: bool = false,
+            },
+        } = .{ .child = .{} },
+        thickframe: bool = false, // AKA sizebox.
+        sysmenu: bool = false,
+        hscroll: bool = false,
+        vscroll: bool = false,
+        frame: enum(u2) {
+            none = 0,
+            dlgframe = 0x01,
+            border = 0x02,
+            caption = 0x03,
+        } = .none,
+        maximize: bool = false,
+        clipchildren: bool = false,
+        clipsiblings: bool = false,
+        disabled: bool = false,
+        visible: bool = false,
+        minimize: bool = false,
+        // bits 30,31
+        main: enum(u2) {
+            overlapped = 0,
+            child = 0x01,
+            popup = 0x02,
+        } = .overlapped,
+    };
+    pub const wnd_ex_style_t = packed struct(C.DWORD) {
+        dlgmodalframe: bool = false,
+        _pad01: u1 = 0,
+        noparentnotify: bool = false,
+        topmost: bool = false,
+        acceptfiles: bool = false,
+        transparent: bool = false,
+        mdichild: bool = false,
+        toolwindow: bool = false,
+        windowedge: bool = false,
+        clientedge: bool = false,
+        contexthelp: bool = false,
+        _pad11: u1 = 0,
+        horiz_align: enum(u1) {
+            left = 0,
+            right = 1,
+        } = .left,
+        horiz_reading: enum(u1) {
+            ltr = 0,
+            rtl = 1,
+        } = .ltr,
+        horiz_scrollbar: enum(u1) {
+            right = 0,
+            left = 1,
+        } = .right,
+        _pad15: u1 = 0,
+        controlparent: bool = false,
+        staticedge: bool = false,
+        appwindow: bool = false,
+        _pad19: u13 = 0,
+    };
+
     name: []const u8,
     style: style_t,
+    wnd_style: wnd_style_t,
+    wnd_ex_style: wnd_ex_style_t = .{},
     wndproc: C.WNDPROC,
     cls_extra_t: type = void,
     wnd_extra_t: type = void,
@@ -75,6 +155,51 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
 
         pub fn deinit(wcls: *wcls_t) void {
             _ = C.UnregisterClassW(wcls.native.lpszClassName, wcls.native.hInstance);
+        }
+
+        pub const wnd_options_t = struct {
+            parent: C.HWND,
+            title: [:0]const u16,
+            xlen: c_int,
+            ylen: c_int,
+            x: c_int = C.CW_USEDEFAULT,
+            y: c_int = C.CW_USEDEFAULT,
+            param: ?*decl_options.wnd_extra_t = null,
+            hmenu: ?*anyopaque = null, // can be a child identifier for messages rather than an HMENU handle
+        };
+        pub fn create_window(wcls: *wcls_t, options: wnd_options_t) !C.HWND {
+            var r: C.RECT = .{
+                .left = 0,
+                .top = 0,
+                .right = options.xlen,
+                .bottom = options.ylen,
+            };
+            _ = C.AdjustWindowRectEx(
+                &r,
+                @bitCast(decl_options.wnd_style),
+                if (wcls.native.lpszMenuName != null) C.TRUE else C.FALSE,
+                @bitCast(decl_options.wnd_ex_style),
+            );
+            const hwnd = C.CreateWindowExW(
+                @bitCast(decl_options.wnd_ex_style),
+                wcls.native.lpszClassName,
+                options.title,
+                @bitCast(decl_options.wnd_style),
+                options.x,
+                options.y,
+                r.right - r.left,
+                r.bottom - r.top,
+                options.parent,
+                @ptrCast(@alignCast(options.hmenu)),
+                wcls.native.hInstance,
+                options.param,
+            ) orelse return win32_gui.show_error(error.StartupFailed, "Could not create window", .{});
+            return hwnd;
+        }
+
+        pub fn destroy_window(wcls: *wcls_t, hwnd: C.HWND) void {
+            _ = wcls;
+            _ = C.DestroyWindow(hwnd);
         }
     };
 }

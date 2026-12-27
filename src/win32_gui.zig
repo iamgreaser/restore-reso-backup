@@ -21,6 +21,16 @@ var main_cls: wcls_t(.{
         .vredraw = true,
         .bytealign = .client,
     },
+    .wnd_style = .{
+        .main = .overlapped,
+        .frame = .caption,
+        .sysmenu = true,
+        .thickframe = true,
+        .split0 = .{ .window = .{
+            .minimizebox = true,
+            .maximizebox = true,
+        } },
+    },
     .wndproc = main_wndproc,
 }) = .{};
 var main_hwnd: C.HWND = undefined;
@@ -34,30 +44,14 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     try main_cls.init(.{});
     defer main_cls.deinit();
 
-    var main_rect: C.RECT = .{
-        .left = 0,
-        .top = 0,
-        .right = 480,
-        .bottom = 360,
-    };
-    const main_window_style: C.DWORD = C.WS_OVERLAPPEDWINDOW;
-    const main_window_exstyle: C.DWORD = 0;
-    _ = C.AdjustWindowRectEx(&main_rect, main_window_style, C.FALSE, main_window_exstyle);
-    main_hwnd = C.CreateWindowExW(
-        main_window_exstyle,
-        main_cls.native.lpszClassName,
-        &rrb.UTF16Z("restore-reso-backup"),
-        main_window_style,
-        C.CW_USEDEFAULT,
-        C.CW_USEDEFAULT,
-        main_rect.right - main_rect.left,
-        main_rect.bottom - main_rect.top,
-        null,
-        null,
-        main_cls.native.hInstance,
-        null,
-    ) orelse return show_error(error.StartupFailed, "Could not create window", .{});
-    defer _ = C.DestroyWindow(main_hwnd);
+    main_hwnd = try main_cls.create_window(.{
+        //
+        .parent = null,
+        .title = &rrb.UTF16Z("restore-reso-backup"),
+        .xlen = 480,
+        .ylen = 360,
+    });
+    defer main_cls.destroy_window(main_hwnd);
 
     _ = C.ShowWindow(main_hwnd, C.SW_SHOW);
 
