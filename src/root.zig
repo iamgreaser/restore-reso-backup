@@ -159,3 +159,91 @@ test record_uri_t {
         try std.testing.expect(record_uri.format == null);
     }
 }
+
+// Helper for Win32 API stuff.
+fn comptime_compute_utf8_to_utf16_len(comptime src: []const u8) usize {
+    // TODO: FIXME: THIS IS ACTUALLY WRONG AND ONLY WORKS FOR ASCII
+    comptime var si: usize = 0;
+    comptime var di: usize = 0;
+    inline while (si < src.len) {
+        const s0 = src[si];
+        if (s0 < 0x80) {
+            si += 1;
+            di += 1;
+        } else if (s0 < 0xC0) {
+            @compileLog(.{ s0, si });
+            @compileError("invalid starting byte for UTF-8 codepoint");
+        } else if (s0 < 0xE0) {
+            si += 2;
+            di += 1;
+        } else if (s0 < 0xF0) {
+            si += 3;
+            di += 1;
+        } else if (s0 < 0xF8) {
+            si += 4;
+            di += 2;
+        } else {
+            @compileLog(s0);
+            @compileError("invalid starting byte for UTF-8 codepoint");
+        }
+    }
+    return di;
+}
+pub fn UTF16Z(comptime src: []const u8) [comptime_compute_utf8_to_utf16_len(src):0]u16 {
+    // TODO: FIXME: THIS IS ACTUALLY WRONG AND ONLY WORKS FOR ASCII
+    comptime var dst_len: usize = comptime_compute_utf8_to_utf16_len(src);
+    _ = &dst_len;
+    comptime var dst_buf: [dst_len:0]u16 = @splat(0);
+    comptime var si: usize = 0;
+    comptime var di: usize = 0;
+    inline while (si < src.len) {
+        const s0: u8 = src[si];
+        si += 1;
+        if (s0 < 0x80) {
+            dst_buf[di] = s0;
+            di += 1;
+        } else if (s0 < 0xC0) {
+            @compileLog(s0);
+            @compileError("invalid starting byte for UTF-8 codepoint");
+        } else if (s0 < 0xE0) {
+            const s1: u6 = src[si] - 0x80;
+            si += 1;
+            dst_buf[di] = (@as(u16, @as(u5, @intCast(s0 - 0xC0))) << 6) | (@as(u16, s1));
+            di += 1;
+        } else if (s0 < 0xF0) {
+            const s1: u6 = src[si] - 0x80;
+            si += 1;
+            const s2: u6 = src[si] - 0x80;
+            si += 1;
+            dst_buf[di] = (@as(u16, @as(u4, @intCast(s0 - 0xE0))) << 12) | (@as(u16, s1) << 6) | (@as(u16, s2));
+            di += 1;
+        } else if (s0 < 0xF8) {
+            const s1: u6 = src[si] - 0x80;
+            si += 1;
+            const s2: u6 = src[si] - 0x80;
+            si += 1;
+            const s3: u6 = src[si] - 0x80;
+            si += 1;
+            const s = @as(u20, (((@as(u32, @as(u3, @intCast(s0 - 0xF0))) << 18) | (@as(u32, s1) << 12) | (@as(u32, s2) << 6) | (@as(u16, s3))) - 0x10000));
+            dst_buf[di] = @as(u16, @intCast((s >> 10) + 0xD800));
+            di += 1;
+            dst_buf[di] = @as(u16, @intCast((s & 0x3FF) + 0xDC00));
+            di += 1;
+        } else {
+            @compileLog(s0);
+            @compileError("TODO upper codepoints");
+        }
+    }
+    if (di != dst_len) {
+        @compileLog(.{ di, dst_len });
+        @compileError("calculated the output string buffer wrong!");
+    }
+    return dst_buf;
+}
+
+test UTF16Z {
+    const src = "test Ȣ うんち 💩";
+    const dst = &UTF16Z(src);
+    // Note how there is no bomb. I mean BOM.
+    try std.testing.expectEqualSlices(u16, dst, &.{ 0x0074, 0x0065, 0x0073, 0x0074, 0x0020, 0x0222, 0x0020, 0x3046, 0x3093, 0x3061, 0x0020, 0xD83D, 0xDCA9 });
+}

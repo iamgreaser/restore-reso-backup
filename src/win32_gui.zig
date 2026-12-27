@@ -21,7 +21,7 @@ var main_cls_spec: C.WNDCLASSW = .{
     .hCursor = null, // TO BE FILLED IN
     .hbrBackground = null, // TO BE FILLED IN
     .lpszMenuName = null,
-    .lpszClassName = &[_:0]u16{ 'r', 'r', 'b', '-', 'm', 'a', 'i', 'n' },
+    .lpszClassName = &rrb.UTF16Z("rrb-main"),
     //
 };
 var bg_brush: C.HBRUSH = undefined;
@@ -59,7 +59,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     main_hwnd = C.CreateWindowExW(
         main_window_exstyle,
         main_cls_spec.lpszClassName,
-        &[_:0]u16{ 'r', 'e', 's', 't', 'o', 'r', 'e', '-', 'r', 'e', 's', 'o', '-', 'b', 'a', 'c', 'k', 'u', 'p' },
+        &rrb.UTF16Z("restore-reso-backup"),
         main_window_style,
         C.CW_USEDEFAULT,
         C.CW_USEDEFAULT,
