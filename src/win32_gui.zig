@@ -13,8 +13,6 @@ const record_uri_t = rrb.record_uri_t;
 pub const wcls_t = @import("win32_gui/wcls_t.zig").wcls_t_fn;
 
 pub var win32_instance: C.HMODULE = undefined;
-pub var bg_brush: C.HBRUSH = undefined;
-pub var bg_brush_users: u32 = 0;
 
 var main_cls: wcls_t(.{
     .name = "rrb-main",

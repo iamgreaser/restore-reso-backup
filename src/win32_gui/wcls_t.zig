@@ -66,18 +66,10 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
         pub const init_options_t = struct {};
         pub fn init(wcls: *wcls_t, options: init_options_t) !void {
             _ = options;
-
-            // Win32 SDK: "An application must not register a window class for a window using a system brush."
-            // That's probably legal now, but still wrong. So let's do it right instead.
-            const bg_brush = C.CreateSolidBrush(C.GetSysColor(C.COLOR_BTNFACE)) orelse return win32_gui.show_error(error.StartupFailed, "Could not create background brush", .{});
-            {
-                errdefer _ = C.DeleteObject(bg_brush);
-                // If you can register a class successfully, then DO NOT DELETE THE BRUSH! The brush will be deleted when the class is properly deleted.
-                wcls.native.hInstance = win32_gui.win32_instance;
-                wcls.native.hbrBackground = bg_brush;
-                if (C.RegisterClassW(&wcls.native) == 0) {
-                    return win32_gui.show_error(error.StartupFailed, "Could not register window class", .{});
-                }
+            wcls.native.hInstance = win32_gui.win32_instance;
+            wcls.native.hbrBackground = @ptrFromInt(1 + C.COLOR_BTNFACE);
+            if (C.RegisterClassW(&wcls.native) == 0) {
+                return win32_gui.show_error(error.StartupFailed, "Could not register window class", .{});
             }
         }
 
