@@ -48,6 +48,7 @@ SOURCES::=\
 	build.zig \
 	build.zig.zon \
 	$(wildcard src/*.zig) \
+	$(wildcard src/*/*.zig) \
 	src/c_includes.h \
 	\
 	3rdparty/brotli/LICENSE \

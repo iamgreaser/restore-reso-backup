@@ -10,21 +10,21 @@ const KSK = rrb.KSK;
 const record_t = rrb.record_t;
 const record_uri_t = rrb.record_uri_t;
 
-var win32_instance: C.HMODULE = undefined;
-var main_cls_spec: C.WNDCLASSW = .{
-    .style = C.CS_BYTEALIGNCLIENT | C.CS_HREDRAW | C.CS_VREDRAW,
-    .lpfnWndProc = main_wndproc,
-    .cbClsExtra = 0,
-    .cbWndExtra = 0,
-    .hInstance = null, // TO BE FILLED IN
-    .hIcon = null, // TO BE FILLED IN
-    .hCursor = null, // TO BE FILLED IN
-    .hbrBackground = null, // TO BE FILLED IN
-    .lpszMenuName = null,
-    .lpszClassName = &rrb.UTF16Z("rrb-main"),
-    //
-};
-var bg_brush: C.HBRUSH = undefined;
+pub const wcls_t = @import("win32_gui/wcls_t.zig").wcls_t_fn;
+
+pub var win32_instance: C.HMODULE = undefined;
+pub var bg_brush: C.HBRUSH = undefined;
+pub var bg_brush_users: u32 = 0;
+
+var main_cls: wcls_t(.{
+    .name = "rrb-main",
+    .style = .{
+        .hredraw = true,
+        .vredraw = true,
+        .bytealign = .client,
+    },
+    .wndproc = main_wndproc,
+}) = .{};
 var main_hwnd: C.HWND = undefined;
 
 pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
@@ -33,19 +33,8 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
 
     win32_instance = C.GetModuleHandleW(null) orelse return show_error(error.StartupFailed, "Could not get module handle", .{});
 
-    // Win32 SDK: "An application must not register a window class for a window using a system brush."
-    // That's probably legal now, but still wrong. So let's do it right instead.
-    bg_brush = C.CreateSolidBrush(C.GetSysColor(C.COLOR_BTNFACE)) orelse return show_error(error.StartupFailed, "Could not create background brush", .{});
-    {
-        // If you can register a class successfully, then DO NOT DELETE THE BRUSH! The brush will be deleted when the class is properly deleted.
-        errdefer _ = C.DeleteObject(bg_brush);
-        main_cls_spec.hInstance = win32_instance;
-        main_cls_spec.hbrBackground = bg_brush;
-        if (C.RegisterClassW(&main_cls_spec) == 0) {
-            return show_error(error.StartupFailed, "Could not register window class", .{});
-        }
-    }
-    defer _ = C.UnregisterClassW(main_cls_spec.lpszClassName, main_cls_spec.hInstance);
+    try main_cls.init(.{});
+    defer main_cls.deinit();
 
     var main_rect: C.RECT = .{
         .left = 0,
@@ -58,7 +47,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     _ = C.AdjustWindowRectEx(&main_rect, main_window_style, C.FALSE, main_window_exstyle);
     main_hwnd = C.CreateWindowExW(
         main_window_exstyle,
-        main_cls_spec.lpszClassName,
+        main_cls.native.lpszClassName,
         &rrb.UTF16Z("restore-reso-backup"),
         main_window_style,
         C.CW_USEDEFAULT,
@@ -67,7 +56,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         main_rect.bottom - main_rect.top,
         null,
         null,
-        main_cls_spec.hInstance,
+        main_cls.native.hInstance,
         null,
     ) orelse return show_error(error.StartupFailed, "Could not create window", .{});
     defer _ = C.DestroyWindow(main_hwnd);
