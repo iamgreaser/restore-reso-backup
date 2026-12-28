@@ -32,6 +32,24 @@ const bi_frame_cls: wcls_t(.{
     .wndproc = C.DefWindowProcW,
 }) = .builtin(.{});
 
+const bi_group_cls: wcls_t(.{
+    .wnd_special_style_t = special_styles.button_style_t,
+}, .{
+    .name = "BUTTON",
+    .style = .{},
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .groupbox,
+            .text_type = .text,
+            .text_halign = .left,
+            .text_valign = .vcenter,
+        },
+        .visible = true,
+    },
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});
+
 const bi_pushbutton_cls: wcls_t(.{
     .wnd_special_style_t = special_styles.button_style_t,
 }, .{
@@ -43,6 +61,24 @@ const bi_pushbutton_cls: wcls_t(.{
             .type = .pushbutton,
             .text_type = .text,
             .text_halign = .center,
+            .text_valign = .vcenter,
+        },
+        .visible = true,
+    },
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});
+
+const bi_radio_cls: wcls_t(.{
+    .wnd_special_style_t = special_styles.button_style_t,
+}, .{
+    .name = "BUTTON",
+    .style = .{},
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .radiobutton,
+            .text_type = .text,
+            .text_halign = .left,
             .text_valign = .vcenter,
         },
         .visible = true,
@@ -155,29 +191,31 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
             _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
         }
         {
-            const box_wnd = try bi_frame_cls.create_window(.{
+            const box_wnd = try bi_group_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 20,
                 .y = 50,
                 .xlen = 480 / 2 - 20 * 2,
-                .ylen = 200,
-                .title = null,
+                .ylen = 20 * 4 + 20 * 2,
+                .title = &rrb.UTF16Z("Do you have buttons?"),
             });
+            _ = C.SendMessageW(box_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
 
-            _ = box_wnd;
-            {
-                const box_label_text = &rrb.UTF16Z("Do you have buttons?");
-                var sz: C.SIZE = .{ .cx = 0, .cy = 0 };
-                if (C.GetTextExtentPoint32W(dc, box_label_text.ptr, @intCast(box_label_text.len), &sz) != C.TRUE) return show_error(error.StartupFailed, "Could not get text metrics", .{});
-                const box_label_wnd = try bi_text_center_cls.create_window(.{
-                    .parent = main_hwnd,
-                    .x = 20 + 4,
-                    .y = 50 - @divFloor(sz.cy, 2),
-                    .xlen = sz.cx + 4 * 2,
-                    .ylen = sz.cy,
-                    .title = box_label_text,
+            inline for (&[_][]const u8{
+                "Yes",
+                "No",
+                "Maybe",
+                "But what about",
+            }, 0..) |ct_str_8, i| {
+                const wnd = try bi_radio_cls.create_window(.{
+                    .parent = box_wnd,
+                    .x = 20,
+                    .y = 20 + 20 * i,
+                    .xlen = (480 / 2 - 20 * 2) - 20 * 2,
+                    .ylen = 20,
+                    .title = &rrb.UTF16Z(ct_str_8),
                 });
-                _ = C.SendMessageW(box_label_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+                _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
             }
         }
         {
