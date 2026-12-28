@@ -11,6 +11,7 @@ const record_t = rrb.record_t;
 const record_uri_t = rrb.record_uri_t;
 
 pub const wcls_t = @import("win32_gui/wcls_t.zig").wcls_t_fn;
+pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
 
@@ -33,7 +34,7 @@ var main_cls: wcls_t(.{
     },
     .wndproc = main_wndproc,
 }) = .{};
-var main_hwnd: C.HWND = undefined;
+var main_hwnd: hwnd_t = undefined;
 
 pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     _ = init;
@@ -51,9 +52,8 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         .xlen = 480,
         .ylen = 360,
     });
-    defer main_cls.destroy_window(main_hwnd);
-
-    _ = C.ShowWindow(main_hwnd, C.SW_SHOW);
+    defer main_hwnd.destroy();
+    try main_hwnd.set_visible(true);
 
     while (true) {
         var msg: C.MSG = undefined;

@@ -167,7 +167,7 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
             param: ?*decl_options.wnd_extra_t = null,
             hmenu: ?*anyopaque = null, // can be a child identifier for messages rather than an HMENU handle
         };
-        pub fn create_window(wcls: *wcls_t, options: wnd_options_t) !C.HWND {
+        pub fn create_window(wcls: *wcls_t, options: wnd_options_t) !win32_gui.hwnd_t {
             var r: C.RECT = .{
                 .left = 0,
                 .top = 0,
@@ -194,12 +194,9 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
                 wcls.native.hInstance,
                 options.param,
             ) orelse return win32_gui.show_error(error.StartupFailed, "Could not create window", .{});
-            return hwnd;
-        }
-
-        pub fn destroy_window(wcls: *wcls_t, hwnd: C.HWND) void {
-            _ = wcls;
-            _ = C.DestroyWindow(hwnd);
+            return .{
+                .handle = hwnd,
+            };
         }
     };
 }
