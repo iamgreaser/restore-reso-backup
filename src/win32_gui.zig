@@ -76,7 +76,7 @@ const bi_radio_cls: wcls_t(.{
     .wnd_style = .{
         .main = .child,
         .special = .{
-            .type = .radiobutton,
+            .type = .autoradiobutton,
             .text_type = .text,
             .text_halign = .left,
             .text_valign = .vcenter,
@@ -190,6 +190,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
             });
             _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
         }
+
         {
             const box_wnd = try bi_group_cls.create_window(.{
                 .parent = main_hwnd,
@@ -216,8 +217,40 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
                     .title = &rrb.UTF16Z(ct_str_8),
                 });
                 _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+                if (i == 3) _ = C.SendMessageW(wnd.handle, C.BM_SETCHECK, C.BST_CHECKED, 0);
             }
         }
+
+        {
+            const box_wnd = try bi_group_cls.create_window(.{
+                .parent = main_hwnd,
+                .x = 480 - (20 + (480 / 2 - 20 * 2)),
+                .y = 50,
+                .xlen = 480 / 2 - 20 * 2,
+                .ylen = 20 * 4 + 20 * 2,
+                .title = &rrb.UTF16Z("Do you have groups?"),
+            });
+            _ = C.SendMessageW(box_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+
+            inline for (&[_][]const u8{
+                "Yes",
+                "No",
+                "Maybe",
+                "But what about",
+            }, 0..) |ct_str_8, i| {
+                const wnd = try bi_radio_cls.create_window(.{
+                    .parent = box_wnd,
+                    .x = 20,
+                    .y = 20 + 20 * i,
+                    .xlen = (480 / 2 - 20 * 2) - 20 * 2,
+                    .ylen = 20,
+                    .title = &rrb.UTF16Z(ct_str_8),
+                });
+                _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+                if (i == 0) _ = C.SendMessageW(wnd.handle, C.BM_SETCHECK, C.BST_CHECKED, 0);
+            }
+        }
+
         {
             const wnd = try bi_pushbutton_cls.create_window(.{
                 .parent = main_hwnd,
