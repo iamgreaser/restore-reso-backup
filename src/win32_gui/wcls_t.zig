@@ -173,7 +173,7 @@ pub fn wcls_t_fn(comptime superdecl_options: superdecl_options_t, comptime decl_
 
         pub const wnd_options_t = struct {
             parent: win32_gui.hwnd_t,
-            title: [:0]const u16,
+            title: ?[:0]const u16,
             xlen: c_int,
             ylen: c_int,
             x: c_int = C.CW_USEDEFAULT,
@@ -197,7 +197,7 @@ pub fn wcls_t_fn(comptime superdecl_options: superdecl_options_t, comptime decl_
             const hwnd = C.CreateWindowExW(
                 @bitCast(decl_options.wnd_ex_style),
                 wcls.native.lpszClassName,
-                options.title,
+                options.title orelse null,
                 @bitCast(decl_options.wnd_style),
                 options.x,
                 options.y,

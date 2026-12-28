@@ -66,12 +66,12 @@ pub const static_style_t = packed struct(u16) {
         // useritem = 0x0A,
         simple = 0x0B,
         leftnowordwrap = 0x0C,
-        // ownerdraw = 0x0D,
+        ownerdraw = 0x0D,
         bitmap = 0x0E,
         enhmetafile = 0x0F, // SS_METAPICT?
-        // etchedhoriz = 0x10,
-        // etchedvert = 0x11,
-        // etchedframe = 0x12,
+        etchedhoriz = 0x10,
+        etchedvert = 0x11,
+        etchedframe = 0x12,
     } = .left,
     _pad05: u1 = 0,
     _pad06: u1 = 0, // realsizecontrol: bool = false,
@@ -79,8 +79,8 @@ pub const static_style_t = packed struct(u16) {
     notify: bool = false,
     centerimage: bool = false,
     rightjust: bool = false, // SS_RIGHTIMAGE?
-    _pad11: u1 = 0, // realsizeimage: bool = false,
-    _pad12: u1 = 0, // sunken: bool = false,
+    realsizeimage: bool = false,
+    sunken: bool = false,
     _pad13: u1 = 0, // editcontrol: bool = false,
     ellipsis: enum(u2) {
         none = 0x0,

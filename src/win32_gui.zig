@@ -16,7 +16,23 @@ pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
 
-const bi_button_cls: wcls_t(.{
+const bi_frame_cls: wcls_t(.{
+    .wnd_special_style_t = special_styles.static_style_t,
+}, .{
+    .name = "STATIC",
+    .style = .{},
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .etchedframe,
+            .noprefix = true,
+        },
+        .visible = true,
+    },
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});
+
+const bi_pushbutton_cls: wcls_t(.{
     .wnd_special_style_t = special_styles.button_style_t,
 }, .{
     .name = "BUTTON",
@@ -34,7 +50,22 @@ const bi_button_cls: wcls_t(.{
     .wndproc = C.DefWindowProcW,
 }) = .builtin(.{});
 
-const bi_text_cls: wcls_t(.{
+const bi_text_left_cls: wcls_t(.{
+    .wnd_special_style_t = special_styles.static_style_t,
+}, .{
+    .name = "STATIC",
+    .style = .{},
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .left,
+            .noprefix = true,
+        },
+        .visible = true,
+    },
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});
+const bi_text_center_cls: wcls_t(.{
     .wnd_special_style_t = special_styles.static_style_t,
 }, .{
     .name = "STATIC",
@@ -105,7 +136,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     });
     defer main_hwnd.destroy();
     {
-        const wnd = try bi_text_cls.create_window(.{
+        const wnd = try bi_text_center_cls.create_window(.{
             .parent = main_hwnd,
             .x = 0,
             .y = 0,
@@ -116,7 +147,38 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
     }
     {
-        const wnd = try bi_button_cls.create_window(.{
+        const box_wnd = try bi_frame_cls.create_window(.{
+            .parent = main_hwnd,
+            .x = 20,
+            .y = 50,
+            .xlen = 480 / 2 - 20 * 2,
+            .ylen = 200,
+            .title = null,
+        });
+
+        {
+            const box_label_text = &rrb.UTF16Z("Do you have buttons?");
+            const dc = C.GetDC(box_wnd.handle) orelse return show_error(error.StartupFailed, "Could not get DC for text metrics", .{});
+            defer _ = C.ReleaseDC(box_wnd.handle, dc);
+            // Set the font so we can use it for checking metrics
+            const old_font = C.SelectObject(dc, main_font);
+            if (@intFromPtr(old_font) == C.GDI_ERROR or old_font == null) return show_error(error.StartupFailed, "Could not set font for text metrics", .{});
+            defer _ = C.SelectObject(dc, old_font);
+            var sz: C.SIZE = .{ .cx = 0, .cy = 0 };
+            if (C.GetTextExtentPoint32W(dc, box_label_text.ptr, @intCast(box_label_text.len), &sz) != C.TRUE) return show_error(error.StartupFailed, "Could not get text metrics", .{});
+            const box_label_wnd = try bi_text_center_cls.create_window(.{
+                .parent = main_hwnd,
+                .x = 20 + 4,
+                .y = 50 - @divFloor(sz.cy, 2),
+                .xlen = sz.cx + 4 * 2,
+                .ylen = sz.cy,
+                .title = box_label_text,
+            });
+            _ = C.SendMessageW(box_label_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+        }
+    }
+    {
+        const wnd = try bi_pushbutton_cls.create_window(.{
             .parent = main_hwnd,
             .x = 480 - 100,
             .y = 360 - 50,
