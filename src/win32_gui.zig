@@ -12,110 +12,10 @@ const record_uri_t = rrb.record_uri_t;
 
 pub const wcls_t = @import("win32_gui/wcls_t.zig").wcls_t_fn;
 pub const special_styles = @import("win32_gui/special_styles.zig");
+pub const controls = @import("win32_gui/controls.zig");
 pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
-
-const bi_frame_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.static_style_t,
-}, .{
-    .name = "STATIC",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .etchedframe,
-            .noprefix = true,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
-
-const bi_group_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.button_style_t,
-}, .{
-    .name = "BUTTON",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .groupbox,
-            .text_type = .text,
-            .text_halign = .left,
-            .text_valign = .vcenter,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
-
-const bi_pushbutton_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.button_style_t,
-}, .{
-    .name = "BUTTON",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .pushbutton,
-            .text_type = .text,
-            .text_halign = .center,
-            .text_valign = .vcenter,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
-
-const bi_radio_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.button_style_t,
-}, .{
-    .name = "BUTTON",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .autoradiobutton,
-            .text_type = .text,
-            .text_halign = .left,
-            .text_valign = .vcenter,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
-
-const bi_text_left_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.static_style_t,
-}, .{
-    .name = "STATIC",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .left,
-            .noprefix = true,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
-const bi_text_center_cls: wcls_t(.{
-    .wnd_special_style_t = special_styles.static_style_t,
-}, .{
-    .name = "STATIC",
-    .style = .{},
-    .wnd_style = .{
-        .main = .child,
-        .special = .{
-            .type = .center,
-            .noprefix = true,
-        },
-        .visible = true,
-    },
-    .wndproc = C.DefWindowProcW,
-}) = .builtin(.{});
 
 pub const main_wnd_extra_t = struct {
     dummy: u32 = 0,
@@ -180,7 +80,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         defer _ = C.SelectObject(dc, old_font);
 
         {
-            const wnd = try bi_text_center_cls.create_window(.{
+            const wnd = try controls.bi_text_center_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 0,
                 .y = 0,
@@ -192,7 +92,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         }
 
         {
-            const box_wnd = try bi_group_cls.create_window(.{
+            const box_wnd = try controls.bi_group_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 20,
                 .y = 50,
@@ -208,7 +108,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
                 "Maybe",
                 "But what about",
             }, 0..) |ct_str_8, i| {
-                const wnd = try bi_radio_cls.create_window(.{
+                const wnd = try controls.bi_radio_cls.create_window(.{
                     .parent = box_wnd,
                     .x = 20,
                     .y = 20 + 20 * i,
@@ -222,7 +122,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         }
 
         {
-            const box_wnd = try bi_group_cls.create_window(.{
+            const box_wnd = try controls.bi_group_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 480 - (20 + (480 / 2 - 20 * 2)),
                 .y = 50,
@@ -238,7 +138,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
                 "Maybe",
                 "But what about",
             }, 0..) |ct_str_8, i| {
-                const wnd = try bi_radio_cls.create_window(.{
+                const wnd = try controls.bi_radio_cls.create_window(.{
                     .parent = box_wnd,
                     .x = 20,
                     .y = 20 + 20 * i,
@@ -252,7 +152,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         }
 
         {
-            const wnd = try bi_pushbutton_cls.create_window(.{
+            const wnd = try controls.bi_pushbutton_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 480 - 100,
                 .y = 360 - 50,
