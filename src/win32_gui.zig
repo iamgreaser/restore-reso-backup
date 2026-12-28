@@ -15,7 +15,19 @@ pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
 
-var main_cls: wcls_t(.{
+const bi_text_cls: wcls_t(.{
+    .wnd_style_t = u32,
+}, .{
+    .name = "STATIC",
+    .style = .{},
+    .wnd_style = C.WS_CHILD | C.WS_VISIBLE | C.SS_NOPREFIX | C.SS_CENTER,
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});
+
+pub const main_wnd_extra_t = struct {
+    dummy: u32 = 0,
+};
+var main_cls: wcls_t(.{}, .{
     .name = "rrb-main",
     .style = .{
         .hredraw = true,
@@ -33,26 +45,50 @@ var main_cls: wcls_t(.{
         } },
     },
     .wndproc = main_wndproc,
+    .wnd_extra_t = main_wnd_extra_t,
 }) = .{};
-var main_hwnd: hwnd_t = undefined;
+var main_hwnd: hwnd_t = .{ .handle = null };
+
+pub var shared_gpa: std.mem.Allocator = undefined;
 
 pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
-    _ = init;
+    shared_gpa = init.gpa;
+
     log.debug("initial_dir_path = \"{s}\"", .{initial_dir_path orelse "(null)"});
 
     win32_instance = C.GetModuleHandleW(null) orelse return show_error(error.StartupFailed, "Could not get module handle", .{});
 
+    // DEFAULT_GUI_FONT: "Windows 95 only", but probably also supported by NT 5, AKA 2000?
+    // ANSI_VAR_FONT doesn't seem to have CJK glyphs, even on a Japanese or Korean install?
+    // TODO: Find some better fonts than this crap, because on an English install, these fonts don't have CJK glyphs!
+    const main_font = C.GetStockObject(C.DEFAULT_GUI_FONT) orelse C.GetStockObject(C.ANSI_VAR_FONT) orelse return show_error(error.StartupFailed, "Could not get system fonts", .{});
+
     try main_cls.init(.{});
     defer main_cls.deinit();
 
+    var main_wnd_extra: main_wnd_extra_t = .{
+        //
+    };
     main_hwnd = try main_cls.create_window(.{
         //
-        .parent = null,
+        .parent = .none,
         .title = &rrb.UTF16Z("restore-reso-backup"),
         .xlen = 480,
         .ylen = 360,
+        .param = &main_wnd_extra,
     });
     defer main_hwnd.destroy();
+    {
+        const wnd = try bi_text_cls.create_window(.{
+            .parent = main_hwnd,
+            .x = 0,
+            .y = 0,
+            .xlen = 480,
+            .ylen = 360,
+            .title = &rrb.UTF16Z("unti\nうんち"),
+        });
+        _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+    }
     try main_hwnd.set_visible(true);
 
     while (true) {
@@ -73,13 +109,28 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
 }
 
 pub fn show_error(comptime e: anytype, comptime msg: []const u8, args: anytype) @TypeOf(e) {
-    // TODO: FIXME: Error messages need to show up via MessageBoxW()
     log.err(msg, args);
+    const fmt_str_8: ?[:0]u8 = shared_gpa.printSentinel(msg, args, 0) catch null;
+    defer if (fmt_str_8) |p| shared_gpa.free(p);
+    const fmt_str_16: ?[:0]u16 = std.unicode.wtf8ToWtf16LeAllocZ(shared_gpa, fmt_str_8 orelse "(error rendering error message)") catch null;
+    defer if (fmt_str_16) |p| shared_gpa.free(p);
+    _ = C.MessageBoxW(
+        main_hwnd.handle,
+        fmt_str_16 orelse &rrb.UTF16Z("(error converting error message)"),
+        &rrb.UTF16Z("restore-reso-backup"),
+        C.MB_OK | C.MB_ICONHAND,
+    );
     return e;
 }
 
 fn main_wndproc(hwnd: C.HWND, umsg: C.UINT, wparam: C.WPARAM, lparam: C.LPARAM) callconv(.c) C.LRESULT {
     return switch (umsg) {
+        C.WM_CREATE => {
+            const cs: *C.CREATESTRUCT = @as(?*C.CREATESTRUCT, @ptrFromInt(@as(usize, @bitCast(lparam)))) orelse return -1;
+            const we = @as(?*main_wnd_extra_t, @ptrCast(@alignCast(cs.lpCreateParams))) orelse return -1;
+            log.debug("WM_CREATE main {*}", .{we});
+            return 0;
+        },
         C.WM_DESTROY => {
             C.PostQuitMessage(0);
             return 0;

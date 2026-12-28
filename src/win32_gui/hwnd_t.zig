@@ -13,6 +13,8 @@ const KSK = rrb.KSK;
 const hwnd_t = @This();
 handle: C.HWND,
 
+pub const none: hwnd_t = .{ .handle = null };
+
 pub fn destroy(hwnd: *hwnd_t) void {
     _ = C.DestroyWindow(hwnd.handle);
 }

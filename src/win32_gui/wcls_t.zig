@@ -10,44 +10,9 @@ const win32_gui = @import("../win32_gui.zig");
 const rrb = @import("restore_reso_backup");
 const KSK = rrb.KSK;
 
-pub const decl_options_t = struct {
-    pub const style_t = packed struct(C.UINT) {
-        //
-        vredraw: bool = false,
-        hredraw: bool = false,
-        _pad02: u1 = 0,
-        dblclks: bool = false,
-        _pad04: u1 = 0,
-        // Not sure how the device context allocation flags work yet, so I won't be batching these all into a single enum yet.
-        owndc: bool = false,
-        classdc: bool = false,
-        parentdc: bool = false,
-        _pad08: u1 = 0,
-        noclose: bool = false,
-        _pad10: u1 = 0,
-        savebits: bool = false,
-        bytealign: enum(u2) {
-            //bytealignclient: bool = false,
-            //bytealignwindow: bool = false,
-            none = 0,
-            client = 0x01,
-            window = 0x02,
-        } = .none,
-        globalclass: bool = false,
-        _pad15: u17 = 0,
-    };
-
-    // From the mingw-w64 winuser.h header:
-    // Aliases:
-    //#define WS_TILED WS_OVERLAPPED
-    //#define WS_ICONIC WS_MINIMIZE
-    //#define WS_SIZEBOX WS_THICKFRAME
-    //#define WS_CHILDWINDOW (WS_CHILD)
-    // And shortcuts:
-    //#define WS_TILEDWINDOW WS_OVERLAPPEDWINDOW
-    //#define WS_OVERLAPPEDWINDOW (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
-    //#define WS_POPUPWINDOW (WS_POPUP | WS_BORDER | WS_SYSMENU)
-    pub const wnd_style_t = packed struct(C.DWORD) {
+pub const superdecl_options_t = struct {
+    wnd_style_t: type = default_wnd_style_t,
+    pub const default_wnd_style_t = packed struct(C.DWORD) {
         _pad0: u16 = 0,
         // This meaning changes depending on if this is a child window or a "proper" window.
         split0: packed union(u2) {
@@ -83,48 +48,88 @@ pub const decl_options_t = struct {
             popup = 0x02,
         } = .overlapped,
     };
-    pub const wnd_ex_style_t = packed struct(C.DWORD) {
-        dlgmodalframe: bool = false,
-        _pad01: u1 = 0,
-        noparentnotify: bool = false,
-        topmost: bool = false,
-        acceptfiles: bool = false,
-        transparent: bool = false,
-        mdichild: bool = false,
-        toolwindow: bool = false,
-        windowedge: bool = false,
-        clientedge: bool = false,
-        contexthelp: bool = false,
-        _pad11: u1 = 0,
-        horiz_align: enum(u1) {
-            left = 0,
-            right = 1,
-        } = .left,
-        horiz_reading: enum(u1) {
-            ltr = 0,
-            rtl = 1,
-        } = .ltr,
-        horiz_scrollbar: enum(u1) {
-            right = 0,
-            left = 1,
-        } = .right,
-        _pad15: u1 = 0,
-        controlparent: bool = false,
-        staticedge: bool = false,
-        appwindow: bool = false,
-        _pad19: u13 = 0,
-    };
-
-    name: []const u8,
-    style: style_t,
-    wnd_style: wnd_style_t,
-    wnd_ex_style: wnd_ex_style_t = .{},
-    wndproc: C.WNDPROC,
-    cls_extra_t: type = void,
-    wnd_extra_t: type = void,
-    menu_name: ?[]const u8 = null,
 };
-pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
+pub fn decl_options_t(superdecl_options: superdecl_options_t) type {
+    return struct {
+        pub const style_t = packed struct(C.UINT) {
+            //
+            vredraw: bool = false,
+            hredraw: bool = false,
+            _pad02: u1 = 0,
+            dblclks: bool = false,
+            _pad04: u1 = 0,
+            // Not sure how the device context allocation flags work yet, so I won't be batching these all into a single enum yet.
+            owndc: bool = false,
+            classdc: bool = false,
+            parentdc: bool = false,
+            _pad08: u1 = 0,
+            noclose: bool = false,
+            _pad10: u1 = 0,
+            savebits: bool = false,
+            bytealign: enum(u2) {
+                //bytealignclient: bool = false,
+                //bytealignwindow: bool = false,
+                none = 0,
+                client = 0x01,
+                window = 0x02,
+            } = .none,
+            globalclass: bool = false,
+            _pad15: u17 = 0,
+        };
+
+        // From the mingw-w64 winuser.h header:
+        // Aliases:
+        //#define WS_TILED WS_OVERLAPPED
+        //#define WS_ICONIC WS_MINIMIZE
+        //#define WS_SIZEBOX WS_THICKFRAME
+        //#define WS_CHILDWINDOW (WS_CHILD)
+        // And shortcuts:
+        //#define WS_TILEDWINDOW WS_OVERLAPPEDWINDOW
+        //#define WS_OVERLAPPEDWINDOW (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+        //#define WS_POPUPWINDOW (WS_POPUP | WS_BORDER | WS_SYSMENU)
+        pub const wnd_ex_style_t = packed struct(C.DWORD) {
+            dlgmodalframe: bool = false,
+            _pad01: u1 = 0,
+            noparentnotify: bool = false,
+            topmost: bool = false,
+            acceptfiles: bool = false,
+            transparent: bool = false,
+            mdichild: bool = false,
+            toolwindow: bool = false,
+            windowedge: bool = false,
+            clientedge: bool = false,
+            contexthelp: bool = false,
+            _pad11: u1 = 0,
+            horiz_align: enum(u1) {
+                left = 0,
+                right = 1,
+            } = .left,
+            horiz_reading: enum(u1) {
+                ltr = 0,
+                rtl = 1,
+            } = .ltr,
+            horiz_scrollbar: enum(u1) {
+                right = 0,
+                left = 1,
+            } = .right,
+            _pad15: u1 = 0,
+            controlparent: bool = false,
+            staticedge: bool = false,
+            appwindow: bool = false,
+            _pad19: u13 = 0,
+        };
+
+        name: []const u8,
+        style: style_t,
+        wnd_style: superdecl_options.wnd_style_t,
+        wnd_ex_style: wnd_ex_style_t = .{},
+        wndproc: C.WNDPROC,
+        cls_extra_t: type = void,
+        wnd_extra_t: type = void,
+        menu_name: ?[]const u8 = null,
+    };
+}
+pub fn wcls_t_fn(comptime superdecl_options: superdecl_options_t, comptime decl_options: decl_options_t(superdecl_options)) type {
     return struct {
         const wcls_t = @This();
         native: C.WNDCLASSW = .{
@@ -140,7 +145,7 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
                 &rrb.UTF16Z(menu_name)
             else
                 null,
-            .lpszClassName = &rrb.UTF16Z("rrb-main"),
+            .lpszClassName = &rrb.UTF16Z(decl_options.name),
         },
 
         pub const init_options_t = struct {};
@@ -153,12 +158,19 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
             }
         }
 
+        pub const builtin_options_t = struct {};
+        pub fn builtin(comptime options: builtin_options_t) wcls_t {
+            _ = options;
+            // Set up a dummy declaration because we don't care about it in builtins
+            return .{};
+        }
+
         pub fn deinit(wcls: *wcls_t) void {
             _ = C.UnregisterClassW(wcls.native.lpszClassName, wcls.native.hInstance);
         }
 
         pub const wnd_options_t = struct {
-            parent: C.HWND,
+            parent: win32_gui.hwnd_t,
             title: [:0]const u16,
             xlen: c_int,
             ylen: c_int,
@@ -167,7 +179,7 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
             param: ?*decl_options.wnd_extra_t = null,
             hmenu: ?*anyopaque = null, // can be a child identifier for messages rather than an HMENU handle
         };
-        pub fn create_window(wcls: *wcls_t, options: wnd_options_t) !win32_gui.hwnd_t {
+        pub fn create_window(wcls: *const wcls_t, options: wnd_options_t) !win32_gui.hwnd_t {
             var r: C.RECT = .{
                 .left = 0,
                 .top = 0,
@@ -189,7 +201,7 @@ pub fn wcls_t_fn(comptime decl_options: decl_options_t) type {
                 options.y,
                 r.right - r.left,
                 r.bottom - r.top,
-                options.parent,
+                options.parent.handle,
                 @ptrCast(@alignCast(options.hmenu)),
                 wcls.native.hInstance,
                 options.param,
