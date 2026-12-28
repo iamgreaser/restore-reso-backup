@@ -10,6 +10,47 @@ const win32_gui = @import("../win32_gui.zig");
 const rrb = @import("restore_reso_backup");
 const KSK = rrb.KSK;
 
+// NOTE: BS_RIGHTBUTTON is BS_LEFTTEXT
+pub const button_style_t = packed struct(u16) {
+    type: enum(u4) {
+        pushbutton = 0x0,
+        defpushbutton = 0x1,
+        checkbox = 0x2,
+        autocheckbox = 0x3,
+        radiobutton = 0x4,
+        @"3state" = 0x5,
+        auto3state = 0x6,
+        groupbox = 0x7,
+        userbutton = 0x8,
+        autoradiobutton = 0x9,
+        //pushbox = 0xA,
+        ownerdraw = 0xB,
+    } = .pushbutton,
+    _pad04: u1 = 0,
+    lefttext: bool = false,
+    text_type: enum(u2) {
+        text = 0x0,
+        icon = 0x1,
+        bitmap = 0x2,
+    } = .text,
+    text_halign: enum(u2) {
+        none = 0,
+        left = 0x1,
+        right = 0x2,
+        center = 0x3,
+    } = .none,
+    text_valign: enum(u2) {
+        none = 0,
+        top = 0x1,
+        bottom = 0x2,
+        vcenter = 0x3,
+    } = .none,
+    pushlike: bool = false,
+    multiline: bool = false,
+    notify: bool = false,
+    _pad15: u1 = 0, //flat: bool = false,
+};
+
 pub const static_style_t = packed struct(u16) {
     type: enum(u5) {
         left = 0x00,

@@ -19,13 +19,15 @@ pub var win32_instance: C.HMODULE = undefined;
 const bi_button_cls: wcls_t(.{
     .wnd_special_style_t = special_styles.button_style_t,
 }, .{
-    .name = "STATIC",
+    .name = "BUTTON",
     .style = .{},
     .wnd_style = .{
         .main = .child,
         .special = .{
-            .type = .center,
-            .noprefix = true,
+            .type = .pushbutton,
+            .text_type = .text,
+            .text_halign = .center,
+            .text_valign = .vcenter,
         },
         .visible = true,
     },
@@ -110,6 +112,17 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
             .xlen = 480,
             .ylen = 360,
             .title = &rrb.UTF16Z("unti\nうんち"),
+        });
+        _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+    }
+    {
+        const wnd = try bi_button_cls.create_window(.{
+            .parent = main_hwnd,
+            .x = 480 - 100,
+            .y = 360 - 50,
+            .xlen = 100,
+            .ylen = 50,
+            .title = &rrb.UTF16Z("lol草"),
         });
         _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
     }
