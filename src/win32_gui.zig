@@ -11,16 +11,24 @@ const record_t = rrb.record_t;
 const record_uri_t = rrb.record_uri_t;
 
 pub const wcls_t = @import("win32_gui/wcls_t.zig").wcls_t_fn;
+pub const special_styles = @import("win32_gui/wcls_t.zig").special_styles;
 pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
 
 const bi_text_cls: wcls_t(.{
-    .wnd_style_t = u32,
+    .wnd_special_style_t = special_styles.static_style_t,
 }, .{
     .name = "STATIC",
     .style = .{},
-    .wnd_style = C.WS_CHILD | C.WS_VISIBLE | C.SS_NOPREFIX | C.SS_CENTER,
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .center,
+            .noprefix = true,
+        },
+        .visible = true,
+    },
     .wndproc = C.DefWindowProcW,
 }) = .builtin(.{});
 

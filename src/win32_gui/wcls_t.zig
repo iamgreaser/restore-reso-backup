@@ -10,44 +10,51 @@ const win32_gui = @import("../win32_gui.zig");
 const rrb = @import("restore_reso_backup");
 const KSK = rrb.KSK;
 
-pub const superdecl_options_t = struct {
-    wnd_style_t: type = default_wnd_style_t,
-    pub const default_wnd_style_t = packed struct(C.DWORD) {
-        _pad0: u16 = 0,
-        // This meaning changes depending on if this is a child window or a "proper" window.
-        split0: packed union(u2) {
-            child: packed struct(u2) {
-                tabstop: bool = false,
-                group: bool = false,
-            },
-            window: packed struct(u2) {
-                maximizebox: bool = false,
-                minimizebox: bool = false,
-            },
-        } = .{ .child = .{} },
-        thickframe: bool = false, // AKA sizebox.
-        sysmenu: bool = false,
-        hscroll: bool = false,
-        vscroll: bool = false,
-        frame: enum(u2) {
-            none = 0,
-            dlgframe = 0x01,
-            border = 0x02,
-            caption = 0x03,
+pub const special_styles = struct {
+    pub const static_style_t = packed struct(u16) {
+        type: enum(u5) {
+            left = 0x00,
+            center = 0x01,
+            right = 0x02,
+            icon = 0x03,
+            blackrect = 0x04,
+            grayrect = 0x05,
+            whiterect = 0x06,
+            blackframe = 0x07,
+            grayframe = 0x08,
+            whiteframe = 0x09,
+            useritem = 0x0A,
+            simple = 0x0B,
+            leftnowordwrap = 0x0C,
+            ownerdraw = 0x0D,
+            bitmap = 0x0E,
+            enhmetafile = 0x0F,
+            etchedhoriz = 0x10,
+            etchedvert = 0x11,
+            etchedframe = 0x12,
+        } = .left,
+        _pad05: u1 = 0,
+        realsizecontrol: bool = false,
+        noprefix: bool = false,
+        notify: bool = false,
+        centerimage: bool = false,
+        rightjust: bool = false,
+        realsizeimage: bool = false,
+        sunken: bool = false,
+        editcontrol: bool = false,
+        ellipsis: enum(u2) {
+            none = 0x0,
+            end = 0x1,
+            path = 0x2,
+            word = 0x3,
         } = .none,
-        maximize: bool = false,
-        clipchildren: bool = false,
-        clipsiblings: bool = false,
-        disabled: bool = false,
-        visible: bool = false,
-        minimize: bool = false,
-        // bits 30,31
-        main: enum(u2) {
-            overlapped = 0,
-            child = 0x01,
-            popup = 0x02,
-        } = .overlapped,
     };
+};
+
+pub const superdecl_options_t = struct {
+    wnd_special_style_t: type = packed struct(u16) {
+        _pad0: u16 = 0,
+    },
 };
 pub fn decl_options_t(superdecl_options: superdecl_options_t) type {
     return struct {
@@ -87,6 +94,42 @@ pub fn decl_options_t(superdecl_options: superdecl_options_t) type {
         //#define WS_TILEDWINDOW WS_OVERLAPPEDWINDOW
         //#define WS_OVERLAPPEDWINDOW (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
         //#define WS_POPUPWINDOW (WS_POPUP | WS_BORDER | WS_SYSMENU)
+        pub const wnd_style_t = packed struct(C.DWORD) {
+            special: superdecl_options.wnd_special_style_t = .{},
+            // This meaning changes depending on if this is a child window or a "proper" window.
+            split0: packed union(u2) {
+                child: packed struct(u2) {
+                    tabstop: bool = false,
+                    group: bool = false,
+                },
+                window: packed struct(u2) {
+                    maximizebox: bool = false,
+                    minimizebox: bool = false,
+                },
+            } = .{ .child = .{} },
+            thickframe: bool = false, // AKA sizebox.
+            sysmenu: bool = false,
+            hscroll: bool = false,
+            vscroll: bool = false,
+            frame: enum(u2) {
+                none = 0,
+                dlgframe = 0x01,
+                border = 0x02,
+                caption = 0x03,
+            } = .none,
+            maximize: bool = false,
+            clipchildren: bool = false,
+            clipsiblings: bool = false,
+            disabled: bool = false,
+            visible: bool = false,
+            minimize: bool = false,
+            // bits 30,31
+            main: enum(u2) {
+                overlapped = 0,
+                child = 0x01,
+                popup = 0x02,
+            } = .overlapped,
+        };
         pub const wnd_ex_style_t = packed struct(C.DWORD) {
             dlgmodalframe: bool = false,
             _pad01: u1 = 0,
@@ -121,7 +164,7 @@ pub fn decl_options_t(superdecl_options: superdecl_options_t) type {
 
         name: []const u8,
         style: style_t,
-        wnd_style: superdecl_options.wnd_style_t,
+        wnd_style: wnd_style_t,
         wnd_ex_style: wnd_ex_style_t = .{},
         wndproc: C.WNDPROC,
         cls_extra_t: type = void,
