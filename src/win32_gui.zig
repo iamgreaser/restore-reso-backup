@@ -214,10 +214,15 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
                     .iGroup = 0,
                 },
             };
-            for (&items, 0..) |item_const, i| {
-                var item = item_const;
-                item.iItem = @intCast(i);
-                _ = C.SendMessageW(wnd.handle, C.LVM_INSERTITEMW, 0, @bitCast(@intFromPtr(&item)));
+            var next_idx: usize = 0;
+            // Vertical scroll test
+            for (0..100) |_| {
+                for (&items) |item_const| {
+                    var item = item_const;
+                    item.iItem = @intCast(next_idx);
+                    _ = C.SendMessageW(wnd.handle, C.LVM_INSERTITEMW, 0, @bitCast(@intFromPtr(&item)));
+                    next_idx += 1;
+                }
             }
         }
     }
