@@ -86,44 +86,9 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
     // Don't forget to flush!
     defer stdout.flush() catch {};
 
-    // Get any subdirectories that we might care about
-    // We want these subdirectories:
-    // - "Assets"
-    // - The first thing starting with "U-"
-    var base = try Io.Dir.cwd().openDir(io, base_dir, .{ .iterate = true });
-    defer base.close(io);
-    var opt_result_assets: ?Io.Dir = null;
-    defer if (opt_result_assets) |d| d.close(io);
-    var opt_result_user_records: ?Io.Dir = null;
-    defer if (opt_result_user_records) |d| d.close(io);
-    {
-        var iter = base.iterate();
-        while (try iter.next(io)) |entry| {
-            if (entry.kind == .directory) {
-                if (std.mem.eql(u8, entry.name, "Assets")) {
-                    if (opt_result_assets == null) {
-                        opt_result_assets = base.openDir(io, entry.name, .{
-                            .iterate = true,
-                        }) catch null;
-                    }
-                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
-                    if (opt_result_user_records == null) user_dir: {
-                        var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
-                        defer user_dir.close(io);
-                        opt_result_user_records = user_dir.openDir(io, "Records", .{ .iterate = true }) catch null;
-                    }
-                }
-            }
-        }
-    }
-    const assets = &(opt_result_assets orelse {
-        log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
-        return error.FileNotFound;
-    });
-    const user = &(opt_result_user_records orelse {
-        log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
-        return error.FileNotFound;
-    });
+    // Open backup
+    var backup = try rrb.backup_t.open(gpa, io, base_dir);
+    defer backup.close();
 
     // Set up a dictionary of asset lengths
     var asset_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -134,12 +99,12 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
 
     // Load all asset lengths
     {
-        var iter = assets.iterate();
+        var iter = backup.assets_dir.iterate();
         each_entry: while (iter.next(io) catch |e| entry: {
             log.err("error iterating an unknown asset: {}", .{e});
             break :entry null;
         }) |entry| {
-            const stat = assets.statFile(io, entry.name, .{}) catch |e| {
+            const stat = backup.assets_dir.statFile(io, entry.name, .{}) catch |e| {
                 log.err("error reading asset \"{s}\": {}", .{ entry.name, e });
                 continue :each_entry;
             };
@@ -158,11 +123,11 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
 
     // Now iterate!
     {
-        var iter = user.iterate();
+        var iter = backup.user_dir.iterate();
         each_entry: while (try iter.next(io)) |entry| {
             if (entry.kind != .file) continue :each_entry;
             // Load this file!
-            const file_data = user.readFileAlloc(io, entry.name, json_arena, .unlimited) catch |e| {
+            const file_data = backup.user_dir.readFileAlloc(io, entry.name, json_arena, .unlimited) catch |e| {
                 log.err("{s}: could not load record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
@@ -265,42 +230,9 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
     // Don't forget to flush!
     defer stdout.flush() catch {};
 
-    // Get any subdirectories that we might care about
-    // We want these subdirectories:
-    // - "Assets"
-    // - The first thing starting with "U-"
-    var base = try Io.Dir.cwd().openDir(io, base_dir, .{ .iterate = true });
-    defer base.close(io);
-    var opt_result_assets: ?Io.Dir = null;
-    defer if (opt_result_assets) |d| d.close(io);
-    var opt_result_user_records: ?Io.Dir = null;
-    defer if (opt_result_user_records) |d| d.close(io);
-    {
-        var iter = base.iterate();
-        while (try iter.next(io)) |entry| {
-            if (entry.kind == .directory) {
-                if (std.mem.eql(u8, entry.name, "Assets")) {
-                    if (opt_result_assets == null) {
-                        opt_result_assets = base.openDir(io, entry.name, .{}) catch null;
-                    }
-                } else if (std.mem.startsWith(u8, entry.name, "U-")) {
-                    if (opt_result_user_records == null) user_dir: {
-                        var user_dir = base.openDir(io, entry.name, .{}) catch break :user_dir;
-                        defer user_dir.close(io);
-                        opt_result_user_records = user_dir.openDir(io, "Records", .{ .iterate = true }) catch null;
-                    }
-                }
-            }
-        }
-    }
-    const assets = &(opt_result_assets orelse {
-        log.err("{s}", .{KSK(.err_could_not_find_assets_dir)});
-        return error.FileNotFound;
-    });
-    const user = &(opt_result_user_records orelse {
-        log.err("{s}", .{KSK(.err_could_not_find_user_dir)});
-        return error.FileNotFound;
-    });
+    // Open backup
+    var backup = try rrb.backup_t.open(gpa, io, base_dir);
+    defer backup.close();
 
     // Prepare an arena for all the JSON data
     var json_arena_base = std.heap.ArenaAllocator.init(gpa);
@@ -308,7 +240,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
     const json_arena = json_arena_base.allocator();
 
     // Fetch the record
-    const file_data = try user.readFileAlloc(io, try json_arena.print("{s}.json", .{record_id}), json_arena, .unlimited);
+    const file_data = try backup.user_dir.readFileAlloc(io, try json_arena.print("{s}.json", .{record_id}), json_arena, .unlimited);
     //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
     // Process the raw JSON record because we need to modify a few fields but keep the rest intact
     var raw_record = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
@@ -329,7 +261,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
     log.debug("record {s} = \"{s}\" scheme={s} user={s}, id={s}, format={s}", .{ record_id, record.name orelse "(null)", record_uri.scheme, record_uri.user orelse "", record_uri.id, record_uri.format orelse "" });
     for (record.assetManifest orelse &.{}) |asset_info| {
         log.debug("- {s} = {d} bytes", .{ asset_info.hash, asset_info.bytes });
-        const data = try record.read_asset(gpa, io, assets, asset_info.hash);
+        const data = try record.read_asset(gpa, io, &backup.assets_dir, asset_info.hash);
         errdefer gpa.free(data);
         if (asset_info.bytes != data.len) {
             log.err("Asset {s} size mismatch: expected {d} bytes, got {d} bytes", .{ asset_info.hash, asset_info.bytes, data.len });

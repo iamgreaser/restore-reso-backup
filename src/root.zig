@@ -11,6 +11,8 @@ pub const KSK = ksk_module.KSK;
 pub const brotli = @import("brotli.zig");
 pub const bson = @import("bson.zig");
 
+pub const backup_t = @import("backup_t.zig");
+
 const C = @import("C");
 
 pub fn init(arena: std.mem.Allocator, proc_init: std.process.Init) !void {
