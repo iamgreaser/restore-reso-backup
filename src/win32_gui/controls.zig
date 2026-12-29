@@ -114,3 +114,21 @@ pub const bi_text_center_cls: wcls_t(.{
     },
     .wndproc = C.DefWindowProcW,
 }) = .builtin(.{});
+
+pub const cc_listview_cls: wcls_t(.{
+    .wnd_special_style_t = special_styles.listview_style_t,
+}, .{
+    .name = "SysListView32", // WC_LISTVIEW
+    .style = .{},
+    .wnd_style = .{
+        .main = .child,
+        .special = .{
+            .type = .icon,
+            .shareimagelists = true, // It's easier to let a `defer` do the cleanup.
+            .autoarrange = true,
+        },
+        .visible = true,
+        //.vscroll = true,
+    },
+    .wndproc = C.DefWindowProcW,
+}) = .builtin(.{});

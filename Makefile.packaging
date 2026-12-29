@@ -49,6 +49,7 @@ SOURCES::=\
 	build.zig.zon \
 	$(wildcard src/*.zig) \
 	$(wildcard src/*/*.zig) \
+	$(wildcard src/dat/*.ico) \
 	src/c_includes.h \
 	\
 	3rdparty/brotli/LICENSE \
@@ -95,6 +96,8 @@ $(DISTDIR)docs/%.md: docs/%.md | $(DISTDIR)
 $(DISTDIR)%.zig: %.zig | $(DISTDIR)
 	$(INSTALL) -D -m0644 $< $@
 $(DISTDIR)%.zig.zon: %.zig.zon | $(DISTDIR)
+	$(INSTALL) -D -m0644 $< $@
+$(DISTDIR)src/dat/%.ico: src/dat/%.ico | $(DISTDIR)
 	$(INSTALL) -D -m0644 $< $@
 $(DISTDIR)%.c: %.c | $(DISTDIR)
 	$(INSTALL) -D -m0644 $< $@

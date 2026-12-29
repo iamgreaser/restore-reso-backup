@@ -13,6 +13,7 @@ pub fn build(b: *std.Build) void {
     });
     if (target.result.os.tag == .windows) {
         c_libs.defineCMacro("USE_WINDOWS_H", null);
+        c_libs.mod.linkSystemLibrary("comctl32", .{});
         c_libs.mod.linkSystemLibrary("gdi32", .{});
     }
     c_libs.addIncludePath(b.path("3rdparty/brotli/c/include"));

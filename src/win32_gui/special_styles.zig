@@ -89,3 +89,32 @@ pub const static_style_t = packed struct(u16) {
         // word = 0x3,
     } = .none,
 };
+
+pub const listview_style_t = packed struct(u16) {
+    type: enum(u2) {
+        icon = 0x0,
+        report = 0x1,
+        smallicon = 0x2,
+        list = 0x3,
+    } = .icon,
+    singlesel: bool = false,
+    showselalways: bool = false,
+    sort: enum(u2) {
+        none = 0,
+        ascending = 0x1,
+        descending = 0x2,
+    } = .none,
+    shareimagelists: bool = false,
+    nolabelwrap: bool = false,
+    autoarrange: bool = false,
+    editlabels: bool = false,
+    ownerdrawfixed: bool = false,
+    @"align": enum(u1) {
+        top = 0x0,
+        left = 0x1,
+    } = .top,
+    ownerdata: bool = false,
+    noscroll: bool = false,
+    nocolumnheader: bool = false,
+    nosortheader: bool = false,
+};

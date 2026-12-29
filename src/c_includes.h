@@ -3,4 +3,5 @@
 
 #ifdef USE_WINDOWS_H
 #include <windows.h>
+#include <commctrl.h>
 #endif

@@ -17,6 +17,27 @@ pub const hwnd_t = @import("win32_gui/hwnd_t.zig");
 
 pub var win32_instance: C.HMODULE = undefined;
 
+// Standard VGA 4bpp palette for icons
+// ... not sure if I'll need this right now? Mostly for reference just in case I have to put something together in GIMP or something.
+pub const pal4bit = &[_]u8{
+    0x00, 0x00, 0x00, 0x00, // col 0x0
+    0x00, 0x00, 0x80, 0x00, // col 0x1
+    0x00, 0x80, 0x00, 0x00, // col 0x2
+    0x00, 0x80, 0x80, 0x00, // col 0x3
+    0x80, 0x00, 0x00, 0x00, // col 0x4
+    0x80, 0x00, 0x80, 0x00, // col 0x5
+    0x80, 0x80, 0x00, 0x00, // col 0x6
+    0x80, 0x80, 0x80, 0x00, // col 0x7
+    0xC0, 0xC0, 0xC0, 0x00, // col 0x8
+    0x00, 0x00, 0xFF, 0x00, // col 0x9
+    0x00, 0xFF, 0x00, 0x00, // col 0xA
+    0x00, 0xFF, 0xFF, 0x00, // col 0xB
+    0xFF, 0x00, 0x00, 0x00, // col 0xC
+    0xFF, 0x00, 0xFF, 0x00, // col 0xD
+    0xFF, 0xFF, 0x00, 0x00, // col 0xE
+    0xFF, 0xFF, 0xFF, 0x00, // col 0xF
+};
+
 pub const main_wnd_extra_t = struct {
     dummy: u32 = 0,
 };
@@ -44,12 +65,28 @@ var main_hwnd: hwnd_t = .{ .handle = null };
 
 pub var shared_gpa: std.mem.Allocator = undefined;
 
+// Work around Zig pointer pedantry
+extern fn LoadIconW(C.HINSTANCE, usize) C.HICON;
+
 pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     shared_gpa = init.gpa;
 
     log.debug("initial_dir_path = \"{s}\"", .{initial_dir_path orelse "(null)"});
 
     win32_instance = C.GetModuleHandleW(null) orelse return show_error(error.StartupFailed, "Could not get module handle", .{});
+
+    C.InitCommonControls();
+
+    // There is a "proper" way to load icons. However, this is not guaranteed, and we are forced to use defaults in this case.
+    // These are "illegal". They have been for over 30 years. Microslop has not provided an interface for the past 30 years. If Microslop decides to break this, it's their bug, not ours.
+    const lib_shell32 = C.LoadLibraryW(&rrb.UTF16Z("shell32.dll")) orelse return show_error(error.StartupFailed, "Could not load SHELL32.DLL", .{});
+    // Folders: %SystemRoot%\\system32\\shell32.dll,3 (3 is closed, 4 is open)
+    // Icon index 3 is a closed folder, but that one looks like crap in Wine so go with icon index 4 instead which looks less crap
+    const ico_folder = LoadIconW(lib_shell32, 4) orelse return show_error(error.StartupFailed, "Could not load folder icon", .{});
+    defer _ = C.DestroyIcon(ico_folder);
+    // Icon index 2 is a rich text file
+    const ico_file = LoadIconW(lib_shell32, 2) orelse return show_error(error.StartupFailed, "Could not load folder icon", .{});
+    defer _ = C.DestroyIcon(ico_file);
 
     // DEFAULT_GUI_FONT: "Windows 95 only", but probably also supported by NT 5, AKA 2000?
     // ANSI_VAR_FONT doesn't seem to have CJK glyphs, even on a Japanese or Korean install?
@@ -59,6 +96,34 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
     try main_cls.init(.{});
     defer main_cls.deinit();
 
+    // Create an image list for inventory icons
+    // ILC_COLOR means ILC_COLOR4, and looks bad in Wine, so we'll use ILC_COLORDDB instead.
+    const il_large = C.ImageList_Create(
+        C.GetSystemMetrics(C.SM_CXICON),
+        C.GetSystemMetrics(C.SM_CYICON),
+        C.ILC_MASK | C.ILC_COLORDDB,
+        1,
+        1,
+    ) orelse return show_error(error.StartupFailed, "Could not create large image list for list view", .{});
+    defer _ = C.ImageList_Destroy(il_large);
+    const il_small = C.ImageList_Create(
+        C.GetSystemMetrics(C.SM_CXSMICON),
+        C.GetSystemMetrics(C.SM_CYSMICON),
+        C.ILC_MASK | C.ILC_COLORDDB,
+        1,
+        1,
+    ) orelse return show_error(error.StartupFailed, "Could not create small image list for list view", .{});
+    defer _ = C.ImageList_Destroy(il_small);
+
+    const i_file = C.ImageList_ReplaceIcon(il_large, -1, ico_file);
+    if (i_file < 0) return show_error(error.StartupFailed, "Could not add icon to large list", .{});
+    if (C.ImageList_ReplaceIcon(il_small, i_file, ico_file) < 0) return show_error(error.StartupFailed, "Could not add icon to small list", .{});
+
+    const i_folder = C.ImageList_ReplaceIcon(il_large, -1, ico_folder);
+    if (i_folder < 0) return show_error(error.StartupFailed, "Could not add icon to large list", .{});
+    if (C.ImageList_ReplaceIcon(il_small, i_folder, ico_folder) < 0) return show_error(error.StartupFailed, "Could not add icon to small list", .{});
+
+    // Create our main window
     var main_wnd_extra: main_wnd_extra_t = .{
         //
     };
@@ -80,87 +145,80 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         defer _ = C.SelectObject(dc, old_font);
 
         {
-            const wnd = try controls.bi_text_center_cls.create_window(.{
+            const wnd = try controls.cc_listview_cls.create_window(.{
                 .parent = main_hwnd,
                 .x = 0,
                 .y = 0,
                 .xlen = 480,
                 .ylen = 360,
-                .title = &rrb.UTF16Z("unti\nうんち"),
+                .title = null,
             });
             _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
-        }
+            _ = C.SendMessageW(wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_NORMAL, @bitCast(@intFromPtr(il_large)));
+            _ = C.SendMessageW(wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_SMALL, @bitCast(@intFromPtr(il_small)));
 
-        {
-            const box_wnd = try controls.bi_group_cls.create_window(.{
-                .parent = main_hwnd,
-                .x = 20,
-                .y = 50,
-                .xlen = 480 / 2 - 20 * 2,
-                .ylen = 20 * 4 + 20 * 2,
-                .title = &rrb.UTF16Z("Do you have buttons?"),
-            });
-            _ = C.SendMessageW(box_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+            // Create some items
+            var items = [_]C.LV_ITEMW{
+                .{
+                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
+                    .iItem = 0,
+                    .iSubItem = 0,
+                    .state = 0,
+                    .stateMask = 0,
+                    .pszText = @constCast(&rrb.UTF16Z("Neos Essentials")),
+                    .cchTextMax = 0,
+                    .iImage = i_folder,
+                    .lParam = 0,
 
-            inline for (&[_][]const u8{
-                "Yes",
-                "No",
-                "Maybe",
-                "But what about",
-            }, 0..) |ct_str_8, i| {
-                const wnd = try controls.bi_radio_cls.create_window(.{
-                    .parent = box_wnd,
-                    .x = 20,
-                    .y = 20 + 20 * i,
-                    .xlen = (480 / 2 - 20 * 2) - 20 * 2,
-                    .ylen = 20,
-                    .title = &rrb.UTF16Z(ct_str_8),
-                });
-                _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
-                if (i == 3) _ = C.SendMessageW(wnd.handle, C.BM_SETCHECK, C.BST_CHECKED, 0);
+                    // HELP THERE'S MORE CRAP THAT I DON'T HAVE DOCS FOR
+                    .iIndent = 0,
+                    .iGroupId = 0,
+                    .cColumns = 0,
+                    .puColumns = null,
+                    // These two were added in Vista!
+                    .piColFmt = null,
+                    .iGroup = 0,
+                },
+                .{
+                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
+                    .iItem = 0,
+                    .iSubItem = 0,
+                    .state = 0,
+                    .stateMask = 0,
+                    .pszText = @constCast(&rrb.UTF16Z("THE STARTER PACK")),
+                    .cchTextMax = 0,
+                    .iImage = i_folder,
+                    .lParam = 0,
+                    .iIndent = 0,
+                    .iGroupId = 0,
+                    .cColumns = 0,
+                    .puColumns = null,
+                    .piColFmt = null,
+                    .iGroup = 0,
+                },
+                .{
+                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
+                    .iItem = 0,
+                    .iSubItem = 0,
+                    .state = 0,
+                    .stateMask = 0,
+                    .pszText = @constCast(&rrb.UTF16Z("Destroy Interfaces")),
+                    .cchTextMax = 0,
+                    .iImage = i_file,
+                    .lParam = 0,
+                    .iIndent = 0,
+                    .iGroupId = 0,
+                    .cColumns = 0,
+                    .puColumns = null,
+                    .piColFmt = null,
+                    .iGroup = 0,
+                },
+            };
+            for (&items, 0..) |item_const, i| {
+                var item = item_const;
+                item.iItem = @intCast(i);
+                _ = C.SendMessageW(wnd.handle, C.LVM_INSERTITEMW, 0, @bitCast(@intFromPtr(&item)));
             }
-        }
-
-        {
-            const box_wnd = try controls.bi_group_cls.create_window(.{
-                .parent = main_hwnd,
-                .x = 480 - (20 + (480 / 2 - 20 * 2)),
-                .y = 50,
-                .xlen = 480 / 2 - 20 * 2,
-                .ylen = 20 * 4 + 20 * 2,
-                .title = &rrb.UTF16Z("Do you have groups?"),
-            });
-            _ = C.SendMessageW(box_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
-
-            inline for (&[_][]const u8{
-                "Yes",
-                "No",
-                "Maybe",
-                "But what about",
-            }, 0..) |ct_str_8, i| {
-                const wnd = try controls.bi_radio_cls.create_window(.{
-                    .parent = box_wnd,
-                    .x = 20,
-                    .y = 20 + 20 * i,
-                    .xlen = (480 / 2 - 20 * 2) - 20 * 2,
-                    .ylen = 20,
-                    .title = &rrb.UTF16Z(ct_str_8),
-                });
-                _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
-                if (i == 0) _ = C.SendMessageW(wnd.handle, C.BM_SETCHECK, C.BST_CHECKED, 0);
-            }
-        }
-
-        {
-            const wnd = try controls.bi_pushbutton_cls.create_window(.{
-                .parent = main_hwnd,
-                .x = 480 - 100,
-                .y = 360 - 50,
-                .xlen = 100,
-                .ylen = 50,
-                .title = &rrb.UTF16Z("lol草"),
-            });
-            _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
         }
     }
     try main_hwnd.set_visible(true);
