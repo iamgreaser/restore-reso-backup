@@ -12,56 +12,13 @@ pub const brotli = @import("brotli.zig");
 pub const bson = @import("bson.zig");
 
 pub const backup_t = @import("backup_t.zig");
+pub const record_t = @import("record_t.zig");
 
 const C = @import("C");
 
 pub fn init(arena: std.mem.Allocator, proc_init: std.process.Init) !void {
     try ksk_module.init_locale(arena, proc_init);
 }
-
-pub const record_t = struct {
-    id: []const u8,
-    recordType: enum(u8) { directory, link, object, world, texture, audio },
-    name: ?[]const u8 = null,
-    assetUri: ?[]const u8 = null,
-    path: ?[]const u8 = null,
-    creationTime: ?[]const u8 = null,
-    lastModificationTime: ?[]const u8 = null,
-    assetManifest: ?[]asset_info_t = null,
-
-    pub const asset_info_t = struct {
-        hash: []const u8,
-        bytes: u64,
-    };
-
-    pub fn sort_less_fn(_ctx: void, lhs: record_t, rhs: record_t) bool {
-        _ = _ctx;
-        // Sort by path, nulls last (greater)
-        if (lhs.path) |lp| {
-            if (rhs.path) |rp| {
-                switch (std.mem.order(u8, lp, rp)) {
-                    .lt => return true,
-                    .gt => return false,
-                    .eq => {}, // Continue
-                }
-            } else {
-                return true;
-            }
-        } else if (rhs.name != null) {
-            return false;
-        }
-
-        // If equal, sort by creation time, assuming not null
-        return std.mem.lessThan(u8, lhs.creationTime.?, rhs.creationTime.?);
-    }
-
-    pub fn read_asset(record: *const record_t, gpa: std.mem.Allocator, io: Io, assets_dir: *Io.Dir, name: []const u8) ![]u8 {
-        _ = record;
-        const file_data = try assets_dir.readFileAlloc(io, name, gpa, .unlimited);
-        errdefer gpa.free(file_data);
-        return file_data;
-    }
-};
 
 pub const record_uri_t = struct {
     scheme: []const u8,
