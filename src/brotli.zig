@@ -37,6 +37,14 @@ pub fn compress(gpa: std.mem.Allocator, reader: *Io.Reader, writer: *Io.Writer) 
         return error.CompressFailed;
     };
     defer C.BrotliEncoderDestroyInstance(encoder);
+
+    // Set some parameters because otherwise this gets stupidly slow.
+    // 10 uses "Zopflification", and the default of 11 uses "HQ Zoplification".
+    if (C.BrotliEncoderSetParameter(encoder, C.BROTLI_PARAM_QUALITY, 9) != C.BROTLI_TRUE) {
+        log.err("Could not set Brotli encoder quality", .{});
+        return error.CompressFailed;
+    }
+
     log.debug("start", .{});
     var total_out: usize = 0;
 
