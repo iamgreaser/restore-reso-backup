@@ -73,7 +73,7 @@ pub fn sort_less_fn(_ctx: void, lhs: record_t, rhs: record_t) bool {
     }
 
     // If equal, sort by creation time, assuming not null
-    return std.mem.lessThan(u8, lhs.d.creationTime.?, rhs.d.creationTime.?);
+    return std.mem.lessThan(u8, lhs.d.creationTime orelse &.{}, rhs.d.creationTime orelse &.{});
 }
 
 pub fn read_asset(record: *const record_t, gpa: std.mem.Allocator, io: Io, assets_dir: *Io.Dir, name: []const u8) ![]u8 {
