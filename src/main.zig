@@ -113,13 +113,10 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
         }
     }
 
-    // Prepare an arena for all the JSON data
-    var json_arena_base = std.heap.ArenaAllocator.init(gpa);
-    defer json_arena_base.deinit();
-    const json_arena = json_arena_base.allocator();
-
     // Set up a list of all the records we care about
     var record_list: std.ArrayList(record_t) = .empty;
+    defer record_list.deinit(gpa);
+    defer for (record_list.items) |*record| record.deinit(gpa);
 
     // Now iterate!
     {
@@ -127,20 +124,20 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
         each_entry: while (try iter.next(io)) |entry| {
             if (entry.kind != .file) continue :each_entry;
             // Load this file!
-            const file_data = backup.user_dir.readFileAlloc(io, entry.name, json_arena, .unlimited) catch |e| {
+            const file_data = backup.user_dir.readFileAlloc(io, entry.name, gpa, .unlimited) catch |e| {
                 log.err("{s}: could not load record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
+            defer gpa.free(file_data);
             //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
-            const record = std.json.parseFromSliceLeaky(record_t, json_arena, file_data, .{
-                .ignore_unknown_fields = true,
-            }) catch |e| {
+            var record = record_t.load_from_slice(gpa, file_data) catch |e| {
                 log.err("{s}: could not parse record: {}", .{ entry.name, e });
                 continue :each_entry;
             };
+            errdefer record.deinit(gpa);
 
             // Check for corruption
-            if (record.assetManifest) |asset_list| {
+            if (record.d.assetManifest) |asset_list| {
                 for (asset_list) |asset| {
                     if (asset.bytes != (asset_length_map.get(asset.hash) orelse (asset.bytes ^ 1))) {
                         if (corrupt_assets.get(asset.hash) == null) {
@@ -182,17 +179,23 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
             // - "Workspaces\Private\RadiantDash\Screens" (2025-08-17T08:09:33.213+00:00)
             //
             // Also there are some null paths that I don't want to touch right now. I think those are objects sent in messages.
-            if (!(record.path != null and std.mem.startsWith(u8, record.path.?, "Inventory"))) {
+            if (!(record.d.path != null and std.mem.startsWith(u8, record.d.path.?, "Inventory"))) {
+                record.deinit(gpa);
+                errdefer @compileError("if we don't stop this here, we leak");
                 continue :each_entry;
             }
 
             // Currently, only objects are supported.
-            if (record.recordType == .object) {
-                //log.debug("record: {} \"{s}\" \"{?s}\" \"{?s}\" \"{?s}\"", .{ record.recordType, record.id, record.path, record.name, record.assetUri });
+            if (record.d.recordType == .object) {
+                //log.debug("record: {} \"{s}\" \"{?s}\" \"{?s}\" \"{?s}\"", .{ record.d.recordType, record.d.id, record.d.path, record.d.name, record.d.assetUri });
                 // Add this to the list!
                 // WARNING: This will fail if it can't add an item to the list!
                 // (I trust your OS's memory management code and your system's memory way more than I trust FrooxEngine to spit out a consistent format.)
-                try record_list.append(json_arena, record);
+                try record_list.append(gpa, record);
+                errdefer @compileError("if we don't stop this here, we leak");
+            } else {
+                record.deinit(gpa);
+                errdefer @compileError("if we don't stop this here, we leak");
             }
         }
     }
@@ -203,7 +206,7 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
     // Print record list
     for (record_list.items) |*record| {
         var is_corrupted: bool = false;
-        if (record.assetManifest) |asset_list| {
+        if (record.d.assetManifest) |asset_list| {
             each_asset: for (asset_list) |asset| {
                 if (corrupt_assets.get(asset.hash) != null) {
                     is_corrupted = true;
@@ -213,12 +216,12 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
         }
         try stdout.print("- {s}\"{s}\" \"{?s}\\[{?s}]{?s}\" {} \"{?s}\"\n", .{
             if (is_corrupted) KSK(.asset_is_corrupted_prefix) else "",
-            record.id,
-            record.path,
-            record.creationTime,
-            record.name,
-            record.recordType,
-            record.assetUri,
+            record.d.id,
+            record.d.path,
+            record.d.creationTime,
+            record.d.name,
+            record.d.recordType,
+            record.d.assetUri,
         });
     }
 
@@ -243,10 +246,8 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
     const file_data = try backup.user_dir.readFileAlloc(io, try json_arena.print("{s}.json", .{record_id}), json_arena, .unlimited);
     //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
     // Process the raw JSON record because we need to modify a few fields but keep the rest intact
-    var raw_record = try std.json.parseFromSliceLeaky(std.json.Value, json_arena, file_data, .{});
-    const record = try std.json.parseFromValueLeaky(record_t, json_arena, raw_record, .{
-        .ignore_unknown_fields = true,
-    });
+    var record = try record_t.load_from_slice(gpa, file_data);
+    defer record.deinit(gpa);
 
     // Set up a dictionary of assets
     var asset_map: std.StringArrayHashMapUnmanaged(asset_entry_t) = .empty;
@@ -257,9 +258,9 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
         asset_map.clearAndFree(gpa);
     });
 
-    const record_uri = try record_uri_t.decode(record.assetUri.?);
-    log.debug("record {s} = \"{s}\" scheme={s} user={s}, id={s}, format={s}", .{ record_id, record.name orelse "(null)", record_uri.scheme, record_uri.user orelse "", record_uri.id, record_uri.format orelse "" });
-    for (record.assetManifest orelse &.{}) |asset_info| {
+    const record_uri = try record_uri_t.decode(record.d.assetUri.?);
+    log.debug("record {s} = \"{s}\" scheme={s} user={s}, id={s}, format={s}", .{ record_id, record.d.name orelse "(null)", record_uri.scheme, record_uri.user orelse "", record_uri.id, record_uri.format orelse "" });
+    for (record.d.assetManifest orelse &.{}) |asset_info| {
         log.debug("- {s} = {d} bytes", .{ asset_info.hash, asset_info.bytes });
         const data = try record.read_asset(gpa, io, &backup.assets_dir, asset_info.hash);
         errdefer gpa.free(data);
@@ -272,24 +273,24 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
 
     // Update record
     // Set ID to "R-Main" otherwise it will break
-    try raw_record.object.put(gpa, "id", .{ .string = try json_arena.dupe(u8, "R-Main") });
+    try record.raw.object.put(gpa, "id", .{ .string = try json_arena.dupe(u8, "R-Main") });
     // Use packdb for asset URI
     if (std.mem.eql(u8, record_uri.scheme, "resdb")) {
         log.debug("Converting resdb to packdb", .{});
         // packdb for the main asset does not have a file extension
-        try raw_record.object.put(gpa, "assetUri", .{ .string = try json_arena.print(
+        try record.raw.object.put(gpa, "assetUri", .{ .string = try json_arena.print(
             "packdb:///{s}",
             .{record_uri.id},
         ) });
     }
     // Scrub out the thumbnail URI as otherwise we'd have to redo it (and it's not used in .resonitepackage)
-    try raw_record.object.put(gpa, "thumbnailUri", .null);
+    try record.raw.object.put(gpa, "thumbnailUri", .null);
 
     // Dump packed record
     var record_writer_base: std.Io.Writer.Allocating = .init(gpa);
     defer record_writer_base.deinit();
     const record_writer = &record_writer_base.writer;
-    try std.json.Stringify.value(raw_record, .{
+    try std.json.Stringify.value(record.raw, .{
         .escape_unicode = true,
     }, record_writer);
     {
@@ -401,7 +402,7 @@ fn pack_record(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []c
 
         // Replace it!
         replace_hash_size: {
-            for (raw_record.object.get("assetManifest").?.array.items) |*asset_info| {
+            for (record.raw.object.get("assetManifest").?.array.items) |*asset_info| {
                 if (std.mem.eql(u8, asset_info.object.get("hash").?.string, record_uri.id)) {
                     try asset_info.object.put(json_arena, "bytes", .{ .integer = @intCast(root_compressor_base.written().len) });
                     break :replace_hash_size;
