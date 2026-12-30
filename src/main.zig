@@ -89,79 +89,11 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
     // Open backup
     var backup = try rrb.backup_t.open(gpa, io, base_dir);
     defer backup.close();
-
-    // Set up a dictionary of asset lengths
-    var asset_arena_base = std.heap.ArenaAllocator.init(gpa);
-    defer asset_arena_base.deinit();
-    const asset_arena = asset_arena_base.allocator();
-    var asset_length_map: std.StringArrayHashMapUnmanaged(u64) = .empty;
-    var corrupt_assets: std.StringArrayHashMapUnmanaged(void) = .empty;
-
-    // Load all asset lengths
-    {
-        var iter = backup.assets_dir.iterate();
-        each_entry: while (iter.next(io) catch |e| entry: {
-            log.err("error iterating an unknown asset: {}", .{e});
-            break :entry null;
-        }) |entry| {
-            const stat = backup.assets_dir.statFile(io, entry.name, .{}) catch |e| {
-                log.err("error reading asset \"{s}\": {}", .{ entry.name, e });
-                continue :each_entry;
-            };
-            //log.debug("stat: {s} {d}", .{ entry.name, stat.size });
-            try asset_length_map.put(asset_arena, try asset_arena.dupe(u8, entry.name), stat.size);
-        }
-    }
-
-    // Set up a list of all the records we care about
-    var record_list: std.ArrayList(record_t) = .empty;
-    defer record_list.deinit(gpa);
-    defer for (record_list.items) |*record| record.deinit(gpa);
-
-    // Now iterate!
-    {
-        var iter = backup.user_dir.iterate();
-        each_entry: while (try iter.next(io)) |entry| {
-            if (entry.kind != .file) continue :each_entry;
-            // Load this file!
-            const file_data = backup.user_dir.readFileAlloc(io, entry.name, gpa, .unlimited) catch |e| {
-                log.err("{s}: could not load record: {}", .{ entry.name, e });
-                continue :each_entry;
-            };
-            defer gpa.free(file_data);
-            //log.debug("entry {d:>10} bytes, name {s}", .{ file_data.len, entry.name });
-            var record = record_t.load_from_slice(gpa, file_data) catch |e| {
-                log.err("{s}: could not parse record: {}", .{ entry.name, e });
-                continue :each_entry;
-            };
-            {
-                errdefer record.deinit(gpa);
-                try record_list.append(gpa, record);
-            }
-
-            // Check for corruption
-            if (record.d.assetManifest) |asset_list| {
-                for (asset_list) |asset| {
-                    if (asset.bytes != (asset_length_map.get(asset.hash) orelse (asset.bytes ^ 1))) {
-                        if (corrupt_assets.get(asset.hash) == null) {
-                            var buf: [1024]u8 = undefined;
-                            log.err("{s}", .{KSK(.{ .err_asset_corrupted = .{
-                                .buf = &buf,
-                                .hash = asset.hash,
-                            } })});
-                            try corrupt_assets.put(asset_arena, try asset_arena.dupe(u8, asset.hash), {});
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Sort records
-    std.sort.block(record_t, record_list.items, {}, record_t.sort_less_fn);
+    try backup.init_asset_lengths();
+    try backup.init_record_list();
 
     // Print record list
-    each_entry: for (record_list.items) |*record| {
+    each_entry: for (backup.record_list.items) |*record| {
         // Stuff in the "Workspaces\" subdirectory needs to be skipped until I can make sense of this kludge.
         // Or is it the "Workspaces/" subdirectory?
         // Either way, I don't want to have to deal with this right now. I need stuff in the inventory dealt with first.
@@ -180,7 +112,7 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
         var is_corrupted: bool = false;
         if (record.d.assetManifest) |asset_list| {
             each_asset: for (asset_list) |asset| {
-                if (corrupt_assets.get(asset.hash) != null) {
+                if (backup.corrupt_assets.get(asset.hash) != null) {
                     is_corrupted = true;
                     break :each_asset;
                 }
@@ -197,7 +129,7 @@ fn list_records(gpa: std.mem.Allocator, io: Io, stdout: *Io.Writer, base_dir: []
         });
     }
 
-    try stdout.print("{s}: {d}\n", .{ KSK(.corrupt_asset_count), corrupt_assets.count() });
+    try stdout.print("{s}: {d}\n", .{ KSK(.corrupt_asset_count), backup.corrupt_assets.count() });
 }
 
 // Watch out! Here comes the copy-paste!
