@@ -65,13 +65,15 @@ var main_hwnd: hwnd_t = .{ .handle = null };
 
 pub var shared_gpa: std.mem.Allocator = undefined;
 
+var main_backup: ?rrb.backup_t = null;
+
 // Work around Zig pointer pedantry
 extern fn LoadIconW(C.HINSTANCE, usize) C.HICON;
 
-pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
+pub fn run_gui(init: std.process.Init, initial_base_path: ?[]const u8) !u8 {
     shared_gpa = init.gpa;
 
-    log.debug("initial_dir_path = \"{s}\"", .{initial_dir_path orelse "(null)"});
+    log.debug("initial_base_path = \"{s}\"", .{initial_base_path orelse "(null)"});
 
     win32_instance = C.GetModuleHandleW(null) orelse return show_error(error.StartupFailed, "Could not get module handle", .{});
 
@@ -136,6 +138,7 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         .param = &main_wnd_extra,
     });
     defer main_hwnd.destroy();
+
     {
         // Get a DC so we can compute text metrics
         const dc = C.GetDC(null) orelse return show_error(error.StartupFailed, "Could not get DC for text metrics", .{});
@@ -143,90 +146,68 @@ pub fn run_gui(init: std.process.Init, initial_dir_path: ?[]const u8) !u8 {
         const old_font = C.SelectObject(dc, main_font);
         if (@intFromPtr(old_font) == C.GDI_ERROR or old_font == null) return show_error(error.StartupFailed, "Could not set font for text metrics", .{});
         defer _ = C.SelectObject(dc, old_font);
+    }
 
-        {
-            const wnd = try controls.cc_listview_cls.create_window(.{
-                .parent = main_hwnd,
-                .x = 0,
-                .y = 0,
-                .xlen = 480,
-                .ylen = 360,
-                .title = null,
-            });
-            _ = C.SendMessageW(wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
-            _ = C.SendMessageW(wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_NORMAL, @bitCast(@intFromPtr(il_large)));
-            _ = C.SendMessageW(wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_SMALL, @bitCast(@intFromPtr(il_small)));
+    const item_wnd = try controls.cc_listview_cls.create_window(.{
+        .parent = main_hwnd,
+        .x = 0,
+        .y = 0,
+        .xlen = 480,
+        .ylen = 360,
+        .title = null,
+    });
+    _ = C.SendMessageW(item_wnd.handle, C.WM_SETFONT, @intFromPtr(main_font), C.MAKELPARAM(C.TRUE, 0));
+    _ = C.SendMessageW(item_wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_NORMAL, @bitCast(@intFromPtr(il_large)));
+    _ = C.SendMessageW(item_wnd.handle, C.LVM_SETIMAGELIST, C.LVSIL_SMALL, @bitCast(@intFromPtr(il_small)));
+    try main_hwnd.set_visible(true);
 
-            // Create some items
-            var items = [_]C.LV_ITEMW{
-                .{
-                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
-                    .iItem = 0,
-                    .iSubItem = 0,
-                    .state = 0,
-                    .stateMask = 0,
-                    .pszText = @constCast(&rrb.UTF16Z("Neos Essentials")),
-                    .cchTextMax = 0,
-                    .iImage = i_folder,
-                    .lParam = 0,
+    // Load backup
+    // TODO: Run this in the background!
+    defer if (main_backup) |*backup| backup.close();
+    if (initial_base_path) |base_path| {
+        main_backup = try rrb.backup_t.open(shared_gpa, init.io, base_path);
+        try main_backup.?.init_asset_lengths();
+        try main_backup.?.init_record_list();
 
-                    // HELP THERE'S MORE CRAP THAT I DON'T HAVE DOCS FOR
-                    .iIndent = 0,
-                    .iGroupId = 0,
-                    .cColumns = 0,
-                    .puColumns = null,
-                    // These two were added in Vista!
-                    .piColFmt = null,
-                    .iGroup = 0,
-                },
-                .{
-                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
-                    .iItem = 0,
-                    .iSubItem = 0,
-                    .state = 0,
-                    .stateMask = 0,
-                    .pszText = @constCast(&rrb.UTF16Z("THE STARTER PACK")),
-                    .cchTextMax = 0,
-                    .iImage = i_folder,
-                    .lParam = 0,
-                    .iIndent = 0,
-                    .iGroupId = 0,
-                    .cColumns = 0,
-                    .puColumns = null,
-                    .piColFmt = null,
-                    .iGroup = 0,
-                },
-                .{
-                    .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
-                    .iItem = 0,
-                    .iSubItem = 0,
-                    .state = 0,
-                    .stateMask = 0,
-                    .pszText = @constCast(&rrb.UTF16Z("Destroy Interfaces")),
-                    .cchTextMax = 0,
-                    .iImage = i_file,
-                    .lParam = 0,
-                    .iIndent = 0,
-                    .iGroupId = 0,
-                    .cColumns = 0,
-                    .puColumns = null,
-                    .piColFmt = null,
-                    .iGroup = 0,
-                },
-            };
-            var next_idx: usize = 0;
-            // Vertical scroll test
-            for (0..100) |_| {
-                for (&items) |item_const| {
-                    var item = item_const;
-                    item.iItem = @intCast(next_idx);
-                    _ = C.SendMessageW(wnd.handle, C.LVM_INSERTITEMW, 0, @bitCast(@intFromPtr(&item)));
-                    next_idx += 1;
-                }
+        // Create some items
+        var next_idx: usize = 0;
+        each_entry: for (main_backup.?.record_list.items) |*record| {
+            if (!(record.d.path != null and std.mem.startsWith(u8, record.d.path.?, "Inventory"))) {
+                continue :each_entry;
             }
+            // Currently, only objects are supported.
+            if (record.d.recordType != .object and record.d.recordType != .directory) {
+                continue :each_entry;
+            }
+
+            const label_text = try std.unicode.utf8ToUtf16LeAllocZ(shared_gpa, record.d.name.?);
+            defer shared_gpa.free(label_text);
+            var item: C.LV_ITEMW = .{
+                .mask = C.LVIF_TEXT | C.LVIF_IMAGE | C.LVIF_STATE | C.LVIF_PARAM,
+                .iItem = 0,
+                .iSubItem = 0,
+                .state = 0,
+                .stateMask = 0,
+                .pszText = @constCast(label_text),
+                .cchTextMax = 0,
+                .iImage = switch (record.d.recordType) {
+                    .object => i_file,
+                    .directory => i_folder,
+                    else => @panic("This record type should not be added as an item (should be checked before, but somehow something slipped through)!"),
+                },
+                .lParam = 0,
+                .iIndent = 0,
+                .iGroupId = 0,
+                .cColumns = 0,
+                .puColumns = null,
+                .piColFmt = null,
+                .iGroup = 0,
+            };
+            item.iItem = @intCast(next_idx);
+            _ = C.SendMessageW(item_wnd.handle, C.LVM_INSERTITEMW, 0, @bitCast(@intFromPtr(&item)));
+            next_idx += 1;
         }
     }
-    try main_hwnd.set_visible(true);
 
     while (true) {
         var msg: C.MSG = undefined;
